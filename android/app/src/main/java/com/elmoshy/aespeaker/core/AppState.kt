@@ -19,6 +19,7 @@ object AppState {
     private val listeners = CopyOnWriteArrayList<() -> Unit>()
 
     @Volatile var connected: Boolean = false
+    @Volatile var reconnecting: Boolean = false
     @Volatile var pcHost: String = ""
     @Volatile var pcName: String = ""
     @Volatile var pcDefaultOutput: String = ""
@@ -30,9 +31,26 @@ object AppState {
     @Volatile var pcVolume: Float = 0.7f
     @Volatile var pcMuted: Boolean = false
     @Volatile var phoneGain: Float = 1.0f
-    @Volatile var bufferMs: Int = 30
+
+    @Volatile var pcRate: Int = 48000
+    @Volatile var pcChannels: Int = 2
+    @Volatile var pcFrameMs: Int = 5
+    @Volatile var pcBufMs: Int = 30
+
+    @Volatile var appsRate: Int = 48000
+    @Volatile var appsChannels: Int = 2
+    @Volatile var appsFrameMs: Int = 5
+    @Volatile var appsBufMs: Int = 20
+
+    @Volatile var micRate: Int = 16000
+    @Volatile var micChannels: Int = 1
+    @Volatile var micFrameMs: Int = 20
+    @Volatile var micBufMs: Int = 20
+
     @Volatile var rttMs: Int = 0
     @Volatile var bufferedMs: Int = 0
+    @Volatile var lastKeyAckMs: Long = 0L
+    @Volatile var lastKeyError: String? = null
     @Volatile var lastNotice: String? = null
     @Volatile var discovered: List<DiscoveredPc> = emptyList()
 
@@ -65,7 +83,21 @@ object AppState {
         pcHost = sp.getString("pcHost", "") ?: ""
         mutePcWhileStreaming = sp.getBoolean("mutePc", false)
         phoneGain = sp.getFloat("phoneGain", 1.0f)
-        bufferMs = sp.getInt("bufferMs", 30).coerceIn(15, 150)
+
+        pcRate = sp.getInt("pcRate", 48000)
+        pcChannels = sp.getInt("pcChannels", 2).coerceIn(1, 2)
+        pcFrameMs = sp.getInt("pcFrameMs", 5)
+        pcBufMs = sp.getInt("pcBufMs", sp.getInt("bufferMs", 30)).coerceIn(20, 150)
+
+        appsRate = sp.getInt("appsRate", 48000)
+        appsChannels = sp.getInt("appsChannels", 2).coerceIn(1, 2)
+        appsFrameMs = sp.getInt("appsFrameMs", 5)
+        appsBufMs = sp.getInt("appsBufMs", 20).coerceIn(10, 100)
+
+        micRate = sp.getInt("micRate", 16000)
+        micChannels = sp.getInt("micChannels", 1).coerceIn(1, 2)
+        micFrameMs = sp.getInt("micFrameMs", 20)
+        micBufMs = sp.getInt("micBufMs", 20).coerceIn(10, 100)
     }
 
     fun savePrefs(ctx: Context) {
@@ -73,7 +105,18 @@ object AppState {
             .putString("pcHost", pcHost)
             .putBoolean("mutePc", mutePcWhileStreaming)
             .putFloat("phoneGain", phoneGain)
-            .putInt("bufferMs", bufferMs)
+            .putInt("pcRate", pcRate)
+            .putInt("pcChannels", pcChannels)
+            .putInt("pcFrameMs", pcFrameMs)
+            .putInt("pcBufMs", pcBufMs)
+            .putInt("appsRate", appsRate)
+            .putInt("appsChannels", appsChannels)
+            .putInt("appsFrameMs", appsFrameMs)
+            .putInt("appsBufMs", appsBufMs)
+            .putInt("micRate", micRate)
+            .putInt("micChannels", micChannels)
+            .putInt("micFrameMs", micFrameMs)
+            .putInt("micBufMs", micBufMs)
             .apply()
     }
 }
