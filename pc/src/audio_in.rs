@@ -1,18 +1,30 @@
+use crate::log;
 use crate::protocol::{
     AUDIO_HEADER_LEN, AudioHeader, STREAM_PHONE_APPS_TO_PC, STREAM_PHONE_MIC_TO_PC,
     UDP_AUDIO_PORT,
 };
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::net::UdpSocket;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+#[derive(Clone, Debug)]
 pub struct DeviceSummary {
     pub has_vb_cable: bool,
     pub default_output: String,
 }
+
+#[derive(Clone, Copy, Debug)]
+pub struct AudioInConfig {
+    pub sample_rate: u32,
+    pub channels: u8,
+    pub buffer_ms: u32,
+}
+
+static PROBE_CACHE: OnceLock<Mutex<Option<(Instant, DeviceSummary)>>> = OnceLock::new();
+const PROBE_TTL: Duration = Duration::from_secs(5);
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -37,7 +49,7 @@ fn endpoint_name(dev: &wasapi::Device) -> String {
 }
 
 #[cfg(windows)]
-pub fn probe_devices_summary() -> DeviceSummary {
+pub fn probe_devices_summary_fresh() -> DeviceSummary {
     use wasapi::{DeviceEnumerator, Direction};
     let mut summary = DeviceSummary {
         has_vb_cable: false,
@@ -67,11 +79,27 @@ pub fn probe_devices_summary() -> DeviceSummary {
 }
 
 #[cfg(not(windows))]
-pub fn probe_devices_summary() -> DeviceSummary {
+pub fn probe_devices_summary_fresh() -> DeviceSummary {
     DeviceSummary {
         has_vb_cable: false,
         default_output: "Non-Windows".to_owned(),
     }
+}
+
+pub fn probe_devices_summary() -> DeviceSummary {
+    let cache = PROBE_CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(guard) = cache.lock() {
+        if let Some((at, ref summary)) = *guard {
+            if at.elapsed() < PROBE_TTL {
+                return summary.clone();
+            }
+        }
+    }
+    let fresh = probe_devices_summary_fresh();
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some((Instant::now(), fresh.clone()));
+    }
+    fresh
 }
 
 pub struct PcmPacket {
@@ -81,22 +109,22 @@ pub struct PcmPacket {
 }
 
 #[cfg(windows)]
-fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicBool>) {
+fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, stop: Arc<AtomicBool>) {
     use std::collections::VecDeque;
     use wasapi::{BufferFlags, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
     if wasapi::initialize_mta().is_err() {
-        eprintln!("[audio_in] COM init failed");
+        log::log_error("audio_in COM init failed");
         return;
     }
     let Ok(enumerator) = DeviceEnumerator::new() else {
-        eprintln!("[audio_in] DeviceEnumerator failed");
+        log::log_error("audio_in DeviceEnumerator failed");
         return;
     };
 
     let device = if target_vb_cable {
         let Ok(col) = enumerator.get_device_collection(Direction::Render) else {
-            eprintln!("[audio_in] Cannot list render devices for VB-CABLE");
+            log::log_error("audio_in cannot list render devices for VB-CABLE");
             return;
         };
         let count = col.get_nbr_devices().unwrap_or(0);
@@ -110,30 +138,31 @@ fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicB
             }
         }
         let Some(d) = found else {
-            eprintln!("[audio_in] VB-CABLE (CABLE Input) not found; phone mic requires VB-CABLE.");
+            log::log_warn("audio_in VB-CABLE (CABLE Input) not found");
             return;
         };
         d
     } else {
         let Ok(d) = enumerator.get_default_device(Direction::Render) else {
-            eprintln!("[audio_in] Default render device unavailable");
+            log::log_error("audio_in default render device unavailable");
             return;
         };
         d
     };
 
     let Ok(mut client) = device.get_iaudioclient() else {
-        eprintln!("[audio_in] get_iaudioclient failed");
+        log::log_error("audio_in get_iaudioclient failed");
         return;
     };
     let out_rate = 48_000u32;
+    let buf_ms = buffer_ms.clamp(10, 100);
     let desired = WaveFormat::new(32, 32, SampleType::Float, out_rate as usize, 2, None);
     let mode = StreamMode::PollingShared {
         autoconvert: true,
-        buffer_duration_hns: 200_000, // 20 ms
+        buffer_duration_hns: (buf_ms as i64) * 10_000,
     };
     if let Err(e) = client.initialize_client(&desired, Direction::Render, mode, None) {
-        eprintln!("[audio_in] Render init failed: {e:?}");
+        log::log_error(&format!("audio_in render init failed: {e:?}"));
         return;
     }
     let Ok(render) = client.get_audiorenderclient() else {
@@ -144,14 +173,18 @@ fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicB
     }
 
     let label = if target_vb_cable { "VB-CABLE mic" } else { "PC speakers" };
-    println!("[audio_in] Renderer started for {label}: {}", endpoint_name(&device));
+    log::log_info(&format!(
+        "audio_in started for {label}: {} ({out_rate} Hz, 2 ch, {buf_ms} ms)",
+        endpoint_name(&device)
+    ));
 
     let mut src_samples: Vec<f32> = Vec::with_capacity(8192);
     let mut pos: f64 = 0.0;
     let mut src_rate: f64 = 48000.0;
     let mut src_ch: usize = 2;
-    let mut ring: VecDeque<u8> = VecDeque::with_capacity(48_000 * 8 / 4);
-    let max_ring_bytes: usize = 48_000 * 8 / 8; // Cap at ~125 ms so latency never drifts
+    let mut ring: VecDeque<u8> = VecDeque::with_capacity(out_rate as usize * 8 / 4);
+    let max_ring_ms = buf_ms.max(40) * 3;
+    let max_ring_bytes: usize = ((out_rate as usize) * 8 * (max_ring_ms as usize)) / 1000;
     let mut scratch: Vec<u8> = Vec::with_capacity(8192);
 
     while !stop.load(Ordering::Relaxed) {
@@ -164,6 +197,10 @@ fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicB
                 src_samples.clear();
                 pos = 0.0;
                 ring.clear();
+                log::log_info(&format!(
+                    "audio_in {label} stream format: {} Hz, {ch} ch",
+                    pkt.rate
+                ));
             }
             let frame_bytes = ch * 2;
             let usable = (pkt.pcm.len() / frame_bytes) * frame_bytes;
@@ -201,7 +238,6 @@ fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicB
             pos -= consumed as f64;
         }
 
-        // Trim oldest samples if the ring exceeds 125 ms
         if ring.len() > max_ring_bytes {
             let drop_bytes = ((ring.len() - max_ring_bytes) / 8) * 8;
             ring.drain(0..drop_bytes);
@@ -226,11 +262,11 @@ fn render_loop(target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicB
     }
 
     let _ = client.stop_stream();
-    println!("[audio_in] Renderer stopped for {label}.");
+    log::log_info(&format!("audio_in stopped for {label}"));
 }
 
 #[cfg(not(windows))]
-fn render_loop(_target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<AtomicBool>) {
+fn render_loop(_target_vb_cable: bool, _buffer_ms: u32, rx: Receiver<PcmPacket>, stop: Arc<AtomicBool>) {
     while !stop.load(Ordering::Relaxed) {
         let _ = rx.recv_timeout(Duration::from_millis(100));
     }
@@ -239,9 +275,27 @@ fn render_loop(_target_vb_cable: bool, rx: Receiver<PcmPacket>, stop: Arc<Atomic
 pub struct AudioInState {
     pub last_apps_ms: AtomicU64,
     pub last_mic_ms: AtomicU64,
+    pub apps_cfg: Mutex<AudioInConfig>,
+    pub mic_cfg: Mutex<AudioInConfig>,
 }
 
 impl AudioInState {
+    pub fn new(apps_buffer_ms: u32, mic_buffer_ms: u32) -> Self {
+        Self {
+            last_apps_ms: AtomicU64::new(0),
+            last_mic_ms: AtomicU64::new(0),
+            apps_cfg: Mutex::new(AudioInConfig {
+                sample_rate: 48000,
+                channels: 2,
+                buffer_ms: apps_buffer_ms.clamp(10, 100),
+            }),
+            mic_cfg: Mutex::new(AudioInConfig {
+                sample_rate: 16000,
+                channels: 1,
+                buffer_ms: mic_buffer_ms.clamp(10, 100),
+            }),
+        }
+    }
     pub fn apps_active(&self) -> bool {
         let last = self.last_apps_ms.load(Ordering::Relaxed);
         last > 0 && now_ms().saturating_sub(last) < 1500
@@ -255,21 +309,23 @@ impl AudioInState {
 struct SinkWorker {
     tx: Sender<PcmPacket>,
     stop: Arc<AtomicBool>,
+    buffer_ms: u32,
     join: Option<thread::JoinHandle<()>>,
 }
 
 impl SinkWorker {
-    fn start(target_vb_cable: bool, name: &str) -> Self {
+    fn start(target_vb_cable: bool, buffer_ms: u32, name: &str) -> Self {
         let (tx, rx) = bounded::<PcmPacket>(64);
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
         let join = thread::Builder::new()
             .name(name.into())
-            .spawn(move || render_loop(target_vb_cable, rx, s))
+            .spawn(move || render_loop(target_vb_cable, buffer_ms, rx, s))
             .expect("spawn audio_in worker");
         Self {
             tx,
             stop,
+            buffer_ms,
             join: Some(join),
         }
     }
@@ -292,7 +348,7 @@ pub fn spawn_udp_receiver(
             let sock = match UdpSocket::bind(("0.0.0.0", udp_port)) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("[audio_in] Failed to bind UDP {udp_port}: {e}");
+                    log::log_error(&format!("audio_in bind UDP {udp_port} failed: {e}"));
                     return;
                 }
             };
@@ -301,9 +357,8 @@ pub fn spawn_udp_receiver(
             let mut apps_worker: Option<SinkWorker> = None;
             let mut mic_worker: Option<SinkWorker> = None;
 
-            println!("[audio_in] Listening for Phone audio on UDP {udp_port}");
+            log::log_info(&format!("audio_in listening on UDP {udp_port}"));
             while !stop.load(Ordering::Relaxed) {
-                // Auto-release idle renderers after 2 seconds of silence
                 if apps_worker.is_some() && !state.apps_active() {
                     if let Some(w) = apps_worker.take() {
                         w.stop();
@@ -329,8 +384,14 @@ pub fn spawn_udp_receiver(
                         match hdr.stream_id {
                             STREAM_PHONE_APPS_TO_PC => {
                                 state.last_apps_ms.store(now_ms(), Ordering::Relaxed);
+                                let want_buf = state.apps_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
+                                if apps_worker.as_ref().is_some_and(|w| w.buffer_ms != want_buf) {
+                                    if let Some(w) = apps_worker.take() {
+                                        w.stop();
+                                    }
+                                }
                                 if apps_worker.is_none() {
-                                    apps_worker = Some(SinkWorker::start(false, "ae-apps-render"));
+                                    apps_worker = Some(SinkWorker::start(false, want_buf, "ae-apps-render"));
                                 }
                                 if let Some(w) = apps_worker.as_ref() {
                                     let _ = w.tx.try_send(pkt);
@@ -338,8 +399,14 @@ pub fn spawn_udp_receiver(
                             }
                             STREAM_PHONE_MIC_TO_PC => {
                                 state.last_mic_ms.store(now_ms(), Ordering::Relaxed);
+                                let want_buf = state.mic_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
+                                if mic_worker.as_ref().is_some_and(|w| w.buffer_ms != want_buf) {
+                                    if let Some(w) = mic_worker.take() {
+                                        w.stop();
+                                    }
+                                }
                                 if mic_worker.is_none() {
-                                    mic_worker = Some(SinkWorker::start(true, "ae-mic-render"));
+                                    mic_worker = Some(SinkWorker::start(true, want_buf, "ae-mic-render"));
                                 }
                                 if let Some(w) = mic_worker.as_ref() {
                                     let _ = w.tx.try_send(pkt);

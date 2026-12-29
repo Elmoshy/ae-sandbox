@@ -1,0 +1,92 @@
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const MAX_LOG_BYTES: u64 = 1_048_576;
+
+struct Logger {
+    file: Mutex<Option<File>>,
+    path: PathBuf,
+    mirror_console: AtomicBool,
+}
+
+static LOGGER: OnceLock<Logger> = OnceLock::new();
+
+pub fn data_dir() -> PathBuf {
+    let base = std::env::var_os("LOCALAPPDATA")
+        .or_else(|| std::env::var_os("APPDATA"))
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    base.join("AESpeaker")
+}
+
+pub fn log_path() -> PathBuf {
+    data_dir().join("server.log")
+}
+
+pub fn status_path() -> PathBuf {
+    data_dir().join("status.json")
+}
+
+pub fn config_path() -> PathBuf {
+    data_dir().join("config.json")
+}
+
+pub fn init(mirror_console: bool) -> PathBuf {
+    let dir = data_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("server.log");
+    if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) >= MAX_LOG_BYTES {
+        let rotated = dir.join("server.log.1");
+        let _ = fs::remove_file(&rotated);
+        let _ = fs::rename(&path, &rotated);
+    }
+    let file = OpenOptions::new().create(true).append(true).open(&path).ok();
+    let _ = LOGGER.set(Logger {
+        file: Mutex::new(file),
+        path: path.clone(),
+        mirror_console: AtomicBool::new(mirror_console),
+    });
+    path
+}
+
+fn timestamp_iso() -> String {
+    let d = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let secs = d.as_secs();
+    let millis = d.subsec_millis();
+    format!("{secs}.{millis:03}")
+}
+
+pub fn log_line(level: &str, msg: &str) {
+    let line = format!("{} {} {}\n", timestamp_iso(), level, msg);
+    if let Some(logger) = LOGGER.get() {
+        if logger.mirror_console.load(Ordering::Relaxed) {
+            let _ = std::io::stdout().write_all(line.as_bytes());
+            let _ = std::io::stdout().flush();
+        }
+        if let Ok(mut guard) = logger.file.lock() {
+            if let Some(f) = guard.as_mut() {
+                let _ = f.write_all(line.as_bytes());
+                let _ = f.flush();
+            }
+        }
+    }
+}
+
+pub fn log_info(msg: &str) {
+    log_line("INFO", msg);
+}
+
+pub fn log_warn(msg: &str) {
+    log_line("WARN", msg);
+}
+
+pub fn log_error(msg: &str) {
+    log_line("ERROR", msg);
+}

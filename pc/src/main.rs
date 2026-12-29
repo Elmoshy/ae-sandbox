@@ -1,27 +1,164 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
 mod audio_in;
 mod audio_out;
 mod control;
 mod discovery;
 mod keyboard;
+mod log;
 mod protocol;
+mod tray;
 
 use audio_in::AudioInState;
 use audio_out::PcStreamHandle;
 use protocol::{APP_VERSION, TCP_CONTROL_PORT, UDP_AUDIO_PORT};
 use serde_json::{Value, json};
+use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::Duration;
 
-fn build_status(streaming_pc: bool, mute_pc_while_streaming: bool, audio_in: &AudioInState) -> Value {
+static ACTIVE_CLIENTS: AtomicUsize = AtomicUsize::new(0);
+static ACTIVE_STREAM_INFO: std::sync::OnceLock<std::sync::Mutex<String>> =
+    std::sync::OnceLock::new();
+
+fn update_tray_tooltip(tcp_port: u16) {
+    let clients = ACTIVE_CLIENTS.load(Ordering::Relaxed);
+    let stream_info = ACTIVE_STREAM_INFO
+        .get_or_init(|| std::sync::Mutex::new(String::new()))
+        .lock()
+        .map(|s| s.clone())
+        .unwrap_or_default();
+    let label = if clients == 1 { "1 client" } else { &format!("{clients} clients") };
+    let tip = if stream_info.is_empty() {
+        format!("Æ Speaker · {tcp_port} · {label}")
+    } else {
+        format!("Æ Speaker · {tcp_port} · {label} · {stream_info}")
+    };
+    tray::update_tooltip(&tip);
+}
+
+fn load_config() -> (u32, u32) {
+    let path = log::config_path();
+    let Ok(raw) = fs::read_to_string(path) else {
+        return (20, 20);
+    };
+    let Ok(v) = serde_json::from_str::<Value>(&raw) else {
+        return (20, 20);
+    };
+    let apps = v.get("appsBufferMs").and_then(|x| x.as_u64()).unwrap_or(20) as u32;
+    let mic = v.get("micBufferMs").and_then(|x| x.as_u64()).unwrap_or(20) as u32;
+    (apps.clamp(10, 100), mic.clamp(10, 100))
+}
+
+fn save_config(apps_buffer_ms: u32, mic_buffer_ms: u32) {
+    let path = log::config_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let body = json!({
+        "appsBufferMs": apps_buffer_ms.clamp(10, 100),
+        "micBufferMs": mic_buffer_ms.clamp(10, 100),
+    });
+    if let Ok(text) = serde_json::to_string_pretty(&body) {
+        let _ = fs::write(path, text);
+    }
+}
+
+fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
+    let info = audio_in::probe_devices_summary_fresh();
+    let (vol, muted) = control::get_master_volume();
+    let body = json!({
+        "running": running,
+        "version": APP_VERSION,
+        "host": discovery::hostname(),
+        "defaultOutput": info.default_output,
+        "hasVbCable": info.has_vb_cable,
+        "pcVolume": vol,
+        "pcMuted": muted,
+        "tcpPort": tcp_port,
+        "udpPort": udp_port,
+        "clients": ACTIVE_CLIENTS.load(Ordering::Relaxed),
+    });
+    let path = log::status_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(text) = serde_json::to_string_pretty(&body) {
+        let _ = fs::write(path, text);
+    }
+    body
+}
+
+#[cfg(windows)]
+fn print_to_console(text: &str) {
+    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+    if let Ok(mut f) = OpenOptions::new().write(true).open("CONOUT$") {
+        let _ = writeln!(f, "{text}");
+    }
+}
+
+#[cfg(not(windows))]
+fn print_to_console(text: &str) {
+    println!("{text}");
+}
+
+#[cfg(windows)]
+fn acquire_single_instance() -> bool {
+    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::System::Threading::CreateMutexW;
+    use windows::core::w;
+    unsafe {
+        let handle = CreateMutexW(None, true, w!("Global\\AESpeakerV2Server"));
+        if handle.is_err() {
+            return true;
+        }
+        GetLastError() != ERROR_ALREADY_EXISTS
+    }
+}
+
+#[cfg(not(windows))]
+fn acquire_single_instance() -> bool {
+    true
+}
+
+fn is_server_running(tcp_port: u16) -> bool {
+    TcpStream::connect_timeout(
+        &format!("127.0.0.1:{tcp_port}").parse().unwrap(),
+        Duration::from_millis(250),
+    )
+    .is_ok()
+}
+
+fn build_status(
+    pc_stream: Option<&PcStreamHandle>,
+    mute_pc_while_streaming: bool,
+    audio_in: &AudioInState,
+) -> Value {
     let info = audio_in::probe_devices_summary();
     let (vol, muted) = control::get_master_volume();
+    let (pc_rate, pc_ch, pc_frame) = pc_stream
+        .map(|s| (s.rate, s.channels, s.frame_ms))
+        .unwrap_or((48000, 2, 5));
+    let apps = audio_in.apps_cfg.lock().map(|c| *c).unwrap_or(audio_in::AudioInConfig {
+        sample_rate: 48000,
+        channels: 2,
+        buffer_ms: 20,
+    });
+    let mic = audio_in.mic_cfg.lock().map(|c| *c).unwrap_or(audio_in::AudioInConfig {
+        sample_rate: 16000,
+        channels: 1,
+        buffer_ms: 20,
+    });
     json!({
         "t": "status",
-        "streamingPc": streaming_pc,
+        "streamingPc": pc_stream.is_some(),
         "phoneAppsActive": audio_in.apps_active(),
         "phoneMicActive": audio_in.mic_active(),
         "hasVbCable": info.has_vb_cable,
@@ -29,6 +166,11 @@ fn build_status(streaming_pc: bool, mute_pc_while_streaming: bool, audio_in: &Au
         "pcVolume": vol,
         "pcMuted": muted,
         "mutePcWhileStreaming": mute_pc_while_streaming,
+        "applied": {
+            "pc": { "rate": pc_rate, "channels": pc_ch, "frameMs": pc_frame },
+            "apps": { "rate": apps.sample_rate, "channels": apps.channels, "bufferMs": apps.buffer_ms },
+            "mic": { "rate": mic.sample_rate, "channels": mic.channels, "bufferMs": mic.buffer_ms },
+        },
     })
 }
 
@@ -39,20 +181,54 @@ fn send_line(writer: &mut TcpStream, v: &Value) -> std::io::Result<()> {
     writer.flush()
 }
 
+fn handle_key_result(
+    writer: &mut TcpStream,
+    tag: &str,
+    text_len: usize,
+    res: Result<keyboard::KeyResult, String>,
+) {
+    match res {
+        Ok(r) => {
+            log::log_info(&format!(
+                "{tag} ok len={text_len} accepted={}/{} window=\"{}\" pid={}",
+                r.accepted, r.requested, r.window_title, r.window_pid
+            ));
+            let _ = send_line(writer, &json!({ "t": "key_ok", "n": r.accepted }));
+        }
+        Err(detail) => {
+            log::log_error(&format!("{tag} failed len={text_len}: {detail}"));
+            let _ = send_line(
+                writer,
+                &json!({ "t": "error", "code": "key_failed", "message": detail, "detail": detail }),
+            );
+        }
+    }
+}
+
 fn handle_client(
     stream: TcpStream,
     peer: SocketAddr,
+    tcp_port: u16,
+    udp_port: u16,
     audio_in: Arc<AudioInState>,
     global_stop: Arc<AtomicBool>,
 ) {
-    println!("[tcp] Client connected: {peer}");
+    ACTIVE_CLIENTS.fetch_add(1, Ordering::Relaxed);
+    update_tray_tooltip(tcp_port);
+    let _ = write_status_file(tcp_port, udp_port, true);
+    log::log_info(&format!("tcp connected {peer}"));
+
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
+    let _ = stream.set_read_timeout(None);
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
-        Err(_) => return,
+        Err(_) => {
+            ACTIVE_CLIENTS.fetch_sub(1, Ordering::Relaxed);
+            update_tray_tooltip(tcp_port);
+            return;
+        }
     };
-    let reader = BufReader::new(stream);
+    let mut reader = BufReader::new(stream);
 
     let mut phone_udp_port: u16 = UDP_AUDIO_PORT;
     let mut pc_stream: Option<PcStreamHandle> = None;
@@ -72,17 +248,31 @@ fn handle_client(
         "mutePcWhileStreaming": mute_pc_while_streaming,
     });
     if send_line(&mut writer, &welcome).is_err() {
+        ACTIVE_CLIENTS.fetch_sub(1, Ordering::Relaxed);
+        update_tray_tooltip(tcp_port);
         return;
     }
 
-    for line_res in reader.lines() {
+    let mut line = String::new();
+    loop {
         if global_stop.load(Ordering::Relaxed) {
             break;
         }
-        let line = match line_res {
-            Ok(l) => l,
-            Err(_) => break,
-        };
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(e)
+                if e.kind() == std::io::ErrorKind::WouldBlock
+                    || e.kind() == std::io::ErrorKind::TimedOut =>
+            {
+                continue;
+            }
+            Err(e) => {
+                log::log_warn(&format!("tcp read error {peer}: {e}"));
+                break;
+            }
+        }
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -91,12 +281,15 @@ fn handle_client(
             continue;
         };
         let t = v.get("t").and_then(|x| x.as_str()).unwrap_or("");
+        if t != "ping" {
+            log::log_info(&format!("cmd {t} from {peer}"));
+        }
         match t {
             "hello" => {
                 if let Some(p) = v.get("udpPort").and_then(|x| x.as_u64()) {
                     phone_udp_port = p as u16;
                 }
-                let status = build_status(pc_stream.is_some(), mute_pc_while_streaming, &audio_in);
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "ping" => {
@@ -104,7 +297,7 @@ fn handle_client(
                 let _ = send_line(&mut writer, &json!({ "t": "pong", "ts": ts }));
             }
             "get_status" => {
-                let status = build_status(pc_stream.is_some(), mute_pc_while_streaming, &audio_in);
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "stream_pc_start" => {
@@ -113,19 +306,73 @@ fn handle_client(
                 }
                 let rate = v.get("sampleRate").and_then(|x| x.as_u64()).unwrap_or(48000) as u32;
                 let ch = v.get("channels").and_then(|x| x.as_u64()).unwrap_or(2) as u8;
+                let frame_ms = v.get("frameMs").and_then(|x| x.as_u64()).unwrap_or(5) as u32;
                 if let Some(m) = v.get("mutePc").and_then(|x| x.as_bool()) {
                     mute_pc_while_streaming = m;
                 }
                 let target = SocketAddr::new(peer.ip(), phone_udp_port);
-                pc_stream = Some(PcStreamHandle::start(target, rate, ch, mute_pc_while_streaming));
-                let status = build_status(true, mute_pc_while_streaming, &audio_in);
+                let handle = PcStreamHandle::start(target, rate, ch, frame_ms, mute_pc_while_streaming);
+                if let Ok(mut s) = ACTIVE_STREAM_INFO
+                    .get_or_init(|| std::sync::Mutex::new(String::new()))
+                    .lock()
+                {
+                    *s = format!("{}k/{}", handle.rate / 1000, handle.channels);
+                }
+                pc_stream = Some(handle);
+                update_tray_tooltip(tcp_port);
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "stream_pc_stop" => {
                 if let Some(old) = pc_stream.take() {
                     old.stop();
                 }
-                let status = build_status(false, mute_pc_while_streaming, &audio_in);
+                if let Ok(mut s) = ACTIVE_STREAM_INFO
+                    .get_or_init(|| std::sync::Mutex::new(String::new()))
+                    .lock()
+                {
+                    s.clear();
+                }
+                update_tray_tooltip(tcp_port);
+                let status = build_status(None, mute_pc_while_streaming, &audio_in);
+                let _ = send_line(&mut writer, &status);
+            }
+            "audio_in_cfg" => {
+                let dir = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
+                let rate = audio_out::clamp_rate(
+                    v.get("sampleRate").and_then(|x| x.as_u64()).unwrap_or(48000) as u32,
+                );
+                let ch = match v.get("channels").and_then(|x| x.as_u64()).unwrap_or(2) {
+                    1 => 1,
+                    _ => 2,
+                };
+                let buf = v.get("bufferMs").and_then(|x| x.as_u64()).unwrap_or(20).clamp(10, 100) as u32;
+                match dir {
+                    "apps" => {
+                        if let Ok(mut c) = audio_in.apps_cfg.lock() {
+                            *c = audio_in::AudioInConfig {
+                                sample_rate: rate,
+                                channels: ch,
+                                buffer_ms: buf,
+                            };
+                        }
+                        let mic_b = audio_in.mic_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
+                        save_config(buf, mic_b);
+                    }
+                    "mic" => {
+                        if let Ok(mut c) = audio_in.mic_cfg.lock() {
+                            *c = audio_in::AudioInConfig {
+                                sample_rate: rate,
+                                channels: ch,
+                                buffer_ms: buf,
+                            };
+                        }
+                        let apps_b = audio_in.apps_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
+                        save_config(apps_b, buf);
+                    }
+                    _ => {}
+                }
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "set_mute_pc" => {
@@ -134,12 +381,13 @@ fn handle_client(
                 if let Some(s) = pc_stream.as_ref() {
                     s.mute_pc.store(m, Ordering::Relaxed);
                 }
-                let status = build_status(pc_stream.is_some(), mute_pc_while_streaming, &audio_in);
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "pc_volume" => {
                 if let Some(lvl) = v.get("level").and_then(|x| x.as_f64()) {
                     if let Err(e) = control::set_master_volume(lvl as f32) {
+                        log::log_error(&format!("volume_failed: {e}"));
                         let _ = send_line(&mut writer, &json!({ "t": "error", "code": "volume_failed", "message": e }));
                     }
                 }
@@ -147,15 +395,17 @@ fn handle_client(
             "pc_mute" => {
                 if let Some(m) = v.get("muted").and_then(|x| x.as_bool()) {
                     if let Err(e) = control::set_master_mute(m) {
+                        log::log_error(&format!("mute_failed: {e}"));
                         let _ = send_line(&mut writer, &json!({ "t": "error", "code": "mute_failed", "message": e }));
                     }
                 }
-                let status = build_status(pc_stream.is_some(), mute_pc_while_streaming, &audio_in);
+                let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
             "media" => {
                 if let Some(action) = v.get("action").and_then(|x| x.as_str()) {
                     if let Err(e) = control::send_media_action(action) {
+                        log::log_error(&format!("media_failed: {e}"));
                         let _ = send_line(&mut writer, &json!({ "t": "error", "code": "media_failed", "message": e }));
                     }
                 }
@@ -163,35 +413,33 @@ fn handle_client(
             "power" => {
                 if let Some(action) = v.get("action").and_then(|x| x.as_str()) {
                     if let Err(e) = control::send_power_action(action) {
+                        log::log_error(&format!("power_failed: {e}"));
                         let _ = send_line(&mut writer, &json!({ "t": "error", "code": "power_failed", "message": e }));
                     }
                 }
             }
             "key_text" => {
                 if let Some(text) = v.get("text").and_then(|x| x.as_str()) {
-                    if let Err(e) = keyboard::inject_text(text) {
-                        let _ = send_line(&mut writer, &json!({ "t": "error", "code": "key_failed", "message": e }));
-                    }
+                    let len = text.chars().count();
+                    let res = keyboard::inject_text(text);
+                    handle_key_result(&mut writer, "key_text", len, res);
                 }
             }
             "key_back" => {
                 let count = v.get("count").and_then(|x| x.as_u64()).unwrap_or(1) as u32;
-                if let Err(e) = keyboard::inject_backspace(count) {
-                    let _ = send_line(&mut writer, &json!({ "t": "error", "code": "key_failed", "message": e }));
-                }
+                let res = keyboard::inject_backspace(count);
+                handle_key_result(&mut writer, "key_back", count as usize, res);
             }
             "key_vk" => {
                 if let Some(key) = v.get("key").and_then(|x| x.as_str()) {
-                    if let Err(e) = keyboard::inject_named_key(key) {
-                        let _ = send_line(&mut writer, &json!({ "t": "error", "code": "key_failed", "message": e }));
-                    }
+                    let res = keyboard::inject_named_key(key);
+                    handle_key_result(&mut writer, "key_vk", key.len(), res);
                 }
             }
             "key_combo" => {
                 if let Some(combo) = v.get("combo").and_then(|x| x.as_str()) {
-                    if let Err(e) = keyboard::inject_combo(combo) {
-                        let _ = send_line(&mut writer, &json!({ "t": "error", "code": "key_failed", "message": e }));
-                    }
+                    let res = keyboard::inject_combo(combo);
+                    handle_key_result(&mut writer, "key_combo", combo.len(), res);
                 }
             }
             _ => {}
@@ -201,109 +449,133 @@ fn handle_client(
     if let Some(old) = pc_stream.take() {
         old.stop();
     }
-    println!("[tcp] Client disconnected: {peer}");
+    if let Ok(mut s) = ACTIVE_STREAM_INFO
+        .get_or_init(|| std::sync::Mutex::new(String::new()))
+        .lock()
+    {
+        s.clear();
+    }
+    ACTIVE_CLIENTS.fetch_sub(1, Ordering::Relaxed);
+    update_tray_tooltip(tcp_port);
+    let _ = write_status_file(tcp_port, udp_port, true);
+    log::log_info(&format!("tcp disconnected {peer}"));
 }
 
-fn print_help() {
-    println!(
-        "AE Speaker v{APP_VERSION} Server (PC)\n\
-         \n\
+fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_buf: u32, mic_buf: u32) {
+    let audio_in_state = Arc::new(AudioInState::new(apps_buf, mic_buf));
+    let _discover = discovery::spawn_discovery_responder(stop.clone(), tcp_port, udp_port);
+    let _udp_in = audio_in::spawn_udp_receiver(stop.clone(), udp_port, audio_in_state.clone());
+
+    let listener = match TcpListener::bind(("0.0.0.0", tcp_port)) {
+        Ok(l) => l,
+        Err(e) => {
+            log::log_error(&format!("tcp bind 0.0.0.0:{tcp_port} failed: {e}"));
+            stop.store(true, Ordering::Relaxed);
+            return;
+        }
+    };
+    let _ = listener.set_nonblocking(true);
+
+    let info = audio_in::probe_devices_summary_fresh();
+    log::log_info(&format!(
+        "server ready v{APP_VERSION} host={} tcp={tcp_port} udp={udp_port} output=\"{}\" vbcable={}",
+        discovery::hostname(),
+        info.default_output,
+        info.has_vb_cable
+    ));
+    let _ = write_status_file(tcp_port, udp_port, true);
+
+    while !stop.load(Ordering::Relaxed) {
+        match listener.accept() {
+            Ok((stream, peer)) => {
+                let st = audio_in_state.clone();
+                let gs = stop.clone();
+                thread::spawn(move || handle_client(stream, peer, tcp_port, udp_port, st, gs));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                thread::sleep(Duration::from_millis(50));
+            }
+            Err(e) => {
+                log::log_error(&format!("tcp accept error: {e}"));
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
+    }
+    let _ = write_status_file(tcp_port, udp_port, false);
+    log::log_info("server shutdown clean");
+}
+
+fn help_text() -> String {
+    format!(
+        "Æ Speaker v{APP_VERSION} Server\n\
          Usage:\n\
-           aespeaker-server [--tcp-port 48480] [--udp-port 48481]\n\
+           aespeaker-server [--tcp-port 48480] [--udp-port 48481] [--console]\n\
            aespeaker-server --status\n\
-           aespeaker-server --help\n\
-         \n\
-         Features:\n\
-           - PC -> Phone audio: WASAPI Loopback over UDP (no VB-CABLE needed)\n\
-           - Phone Apps -> PC audio: UDP -> PC speakers directly (no VB-CABLE needed)\n\
-           - Phone Mic -> PC mic: UDP -> CABLE Input (VB-CABLE optional)\n\
-           - Live Keyboard + PC Volume / Media / Lock / Sleep over TCP NDJSON"
-    );
+           aespeaker-server --help"
+    )
 }
 
 fn main() {
     let mut tcp_port = TCP_CONTROL_PORT;
     let mut udp_port = UDP_AUDIO_PORT;
+    let mut mirror_console = false;
+    let mut show_status = false;
+    let mut show_help = false;
+
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
         match arg.as_str() {
-            "--help" | "-h" => {
-                print_help();
-                return;
-            }
-            "--status" => {
-                let info = audio_in::probe_devices_summary();
-                let (vol, muted) = control::get_master_volume();
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&json!({
-                        "version": APP_VERSION,
-                        "host": discovery::hostname(),
-                        "defaultOutput": info.default_output,
-                        "hasVbCable": info.has_vb_cable,
-                        "pcVolume": vol,
-                        "pcMuted": muted,
-                        "tcpPort": tcp_port,
-                        "udpPort": udp_port,
-                    }))
-                    .unwrap()
-                );
-                return;
-            }
+            "--help" | "-h" => show_help = true,
+            "--status" => show_status = true,
+            "--console" => mirror_console = true,
             "--tcp-port" => {
                 if let Some(p) = it.next().and_then(|s| s.parse::<u16>().ok()) {
                     tcp_port = p;
                 }
             }
             "--udp-port" => {
-                if let Some(p) = it.next().and_then(|s| s.parse::<u16>().ok()) {
+                if let Some(p) = it.next().and_then(|x| x.parse::<u16>().ok()) {
                     udp_port = p;
                 }
             }
             other => {
-                eprintln!("Unknown argument: {other}");
-                print_help();
+                print_to_console(&format!("Unknown argument: {other}\n{}", help_text()));
                 std::process::exit(2);
             }
         }
     }
 
-    let stop = Arc::new(AtomicBool::new(false));
-    let audio_in_state = Arc::new(AudioInState {
-        last_apps_ms: AtomicU64::new(0),
-        last_mic_ms: AtomicU64::new(0),
-    });
-
-    let _discover = discovery::spawn_discovery_responder(stop.clone(), tcp_port, udp_port);
-    let _udp_in = audio_in::spawn_udp_receiver(stop.clone(), udp_port, audio_in_state.clone());
-
-    let listener = TcpListener::bind(("0.0.0.0", tcp_port)).unwrap_or_else(|e| {
-        eprintln!("[tcp] Failed to bind 0.0.0.0:{tcp_port}: {e}");
-        std::process::exit(1);
-    });
-    println!(
-        "AE Speaker v{APP_VERSION} Server ready on TCP {tcp_port} / UDP {udp_port} (host: {})",
-        discovery::hostname()
-    );
-    let info = audio_in::probe_devices_summary();
-    println!(
-        "Default output: {} | VB-CABLE (optional for phone mic): {}",
-        info.default_output,
-        if info.has_vb_cable { "detected" } else { "not installed" }
-    );
-
-    for incoming in listener.incoming() {
-        match incoming {
-            Ok(stream) => {
-                let peer = stream.peer_addr().unwrap_or_else(|_| "0.0.0.0:0".parse().unwrap());
-                let st = audio_in_state.clone();
-                let gs = stop.clone();
-                thread::spawn(move || handle_client(stream, peer, st, gs));
-            }
-            Err(e) => {
-                eprintln!("[tcp] Accept error: {e}");
-                thread::sleep(Duration::from_millis(50));
-            }
-        }
+    if show_help {
+        print_to_console(&help_text());
+        return;
     }
+
+    if show_status {
+        let running = is_server_running(tcp_port);
+        let body = write_status_file(tcp_port, udp_port, running);
+        if let Ok(text) = serde_json::to_string_pretty(&body) {
+            print_to_console(&text);
+        }
+        std::process::exit(if running { 0 } else { 1 });
+    }
+
+    let log_file = log::init(mirror_console);
+    if !acquire_single_instance() {
+        log::log_info("already running, exiting");
+        std::process::exit(0);
+    }
+
+    let (apps_buf, mic_buf) = load_config();
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_srv = stop.clone();
+    let server_thread = thread::Builder::new()
+        .name("ae-server".into())
+        .spawn(move || run_control_server(stop_srv, tcp_port, udp_port, apps_buf, mic_buf))
+        .expect("spawn server thread");
+
+    let initial_tip = format!("Æ Speaker · {tcp_port} · 0 clients");
+    tray::run_tray(stop.clone(), log_file, log::status_path(), &initial_tip);
+    stop.store(true, Ordering::Relaxed);
+    let _ = server_thread.join();
+    std::process::exit(0);
 }

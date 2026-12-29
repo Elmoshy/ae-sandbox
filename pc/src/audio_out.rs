@@ -1,5 +1,6 @@
 use crate::control;
-use crate::protocol::{STREAM_PC_TO_PHONE, encode_audio_packet};
+use crate::log;
+use crate::protocol::{MAX_AUDIO_PAYLOAD, STREAM_PC_TO_PHONE, encode_audio_packet};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,6 +11,7 @@ fn capture_loop(
     target: SocketAddr,
     dst_rate: u32,
     dst_ch: u8,
+    frame_ms: u32,
     stop: Arc<AtomicBool>,
     mute_pc: Arc<AtomicBool>,
 ) -> Result<(), String> {
@@ -33,7 +35,7 @@ fn capture_loop(
     let desired = WaveFormat::new(32, 32, SampleType::Float, src_rate as usize, src_ch, None);
     let mode = StreamMode::EventsShared {
         autoconvert: true,
-        buffer_duration_hns: 200_000, // 20 ms WASAPI buffer
+        buffer_duration_hns: 200_000,
     };
     client
         .initialize_client(&desired, Direction::Capture, mode, None)
@@ -47,8 +49,6 @@ fn capture_loop(
 
     let udp = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("UDP bind failed: {e}"))?;
 
-    // Optional: mute the physical laptop speakers while streaming to phone,
-    // remembering the previous mute state to restore cleanly on stop.
     let (_, was_muted) = control::get_master_volume();
     let mut currently_muted_by_us = false;
     if mute_pc.load(Ordering::Relaxed) && !was_muted {
@@ -62,12 +62,12 @@ fn capture_loop(
 
     let mut raw_leftover: Vec<u8> = Vec::with_capacity(16);
     let mut src_samples: Vec<f32> = Vec::with_capacity(4800);
-    let mut dst_samples: Vec<i16> = Vec::with_capacity(2400);
-    let mut phase: f64 = 0.0; // Continuous resampler phase (prevents clicks/pops!)
+    let mut dst_samples: Vec<i16> = Vec::with_capacity(4800);
+    let mut phase: f64 = 0.0;
     let step: f64 = (src_rate as f64) / (dst_rate as f64);
 
-    // 5 ms chunks keep UDP packets well under MTU (48kHz stereo 5ms = 960 bytes)
-    let chunk_samples = ((dst_rate as usize) / 200) * (dst_ch as usize);
+    let frame_samples = ((dst_rate as usize) * (frame_ms as usize) / 1000) * (dst_ch as usize);
+    let chunk_samples = frame_samples.max(dst_ch as usize);
     let mut payload_buf = vec![0u8; chunk_samples * 2];
     let mut seq: u16 = 0;
 
@@ -131,9 +131,22 @@ fn capture_loop(
                     payload_buf[i * 2] = b[0];
                     payload_buf[i * 2 + 1] = b[1];
                 }
-                let pkt = encode_audio_packet(STREAM_PC_TO_PHONE, dst_ch, dst_rate, seq, &payload_buf);
-                let _ = udp.send_to(&pkt, target);
-                seq = seq.wrapping_add(1);
+                let frame_align = (dst_ch as usize) * 2;
+                let max_slice = (MAX_AUDIO_PAYLOAD / frame_align) * frame_align;
+                let mut offset = 0usize;
+                while offset < payload_buf.len() {
+                    let end = (offset + max_slice).min(payload_buf.len());
+                    let pkt = encode_audio_packet(
+                        STREAM_PC_TO_PHONE,
+                        dst_ch,
+                        dst_rate,
+                        seq,
+                        &payload_buf[offset..end],
+                    );
+                    let _ = udp.send_to(&pkt, target);
+                    seq = seq.wrapping_add(1);
+                    offset = end;
+                }
             }
         }
     }
@@ -150,6 +163,7 @@ fn capture_loop(
     _target: SocketAddr,
     _dst_rate: u32,
     _dst_ch: u8,
+    _frame_ms: u32,
     stop: Arc<AtomicBool>,
     _mute_pc: Arc<AtomicBool>,
 ) -> Result<(), String> {
@@ -162,7 +176,18 @@ fn capture_loop(
 pub struct PcStreamHandle {
     pub stop: Arc<AtomicBool>,
     pub mute_pc: Arc<AtomicBool>,
+    pub rate: u32,
+    pub channels: u8,
+    pub frame_ms: u32,
     join: Option<thread::JoinHandle<()>>,
+}
+
+pub fn clamp_rate(rate: u32) -> u32 {
+    const ALLOWED: [u32; 5] = [16000, 24000, 32000, 44100, 48000];
+    *ALLOWED
+        .iter()
+        .min_by_key(|&&a| a.abs_diff(rate))
+        .unwrap_or(&48000)
 }
 
 impl PcStreamHandle {
@@ -170,13 +195,12 @@ impl PcStreamHandle {
         target: SocketAddr,
         sample_rate: u32,
         channels: u8,
+        frame_ms: u32,
         mute_pc_initial: bool,
     ) -> Self {
-        let rate = match sample_rate {
-            16000 | 24000 | 32000 | 44100 | 48000 => sample_rate,
-            _ => 48000,
-        };
+        let rate = clamp_rate(sample_rate);
         let ch = if channels == 1 { 1 } else { 2 };
+        let fm = frame_ms.clamp(5, 40);
         let stop = Arc::new(AtomicBool::new(false));
         let mute_pc = Arc::new(AtomicBool::new(mute_pc_initial));
         let s = stop.clone();
@@ -184,17 +208,22 @@ impl PcStreamHandle {
         let join = thread::Builder::new()
             .name("ae-pc-out".into())
             .spawn(move || {
-                println!("[audio_out] Streaming PC -> {target} ({rate} Hz, {ch} ch)");
-                if let Err(e) = capture_loop(target, rate, ch, s.clone(), m) {
-                    eprintln!("[audio_out] Error: {e}");
+                log::log_info(&format!(
+                    "audio_out start -> {target} ({rate} Hz, {ch} ch, {fm} ms)"
+                ));
+                if let Err(e) = capture_loop(target, rate, ch, fm, s.clone(), m) {
+                    log::log_error(&format!("audio_out error: {e}"));
                     s.store(true, Ordering::Relaxed);
                 }
-                println!("[audio_out] Stopped.");
+                log::log_info("audio_out stopped");
             })
             .expect("spawn audio_out thread");
         Self {
             stop,
             mute_pc,
+            rate,
+            channels: ch,
+            frame_ms: fm,
             join: Some(join),
         }
     }

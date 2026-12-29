@@ -1,5 +1,6 @@
 use crate::audio_in;
-use crate::protocol::{APP_VERSION, DISCOVER_MAGIC, TCP_CONTROL_PORT, UDP_AUDIO_PORT, UDP_DISCOVERY_PORT};
+use crate::log;
+use crate::protocol::{APP_VERSION, DISCOVER_MAGIC, UDP_DISCOVERY_PORT};
 use serde_json::json;
 use std::net::UdpSocket;
 use std::sync::Arc;
@@ -13,14 +14,18 @@ pub fn hostname() -> String {
         .unwrap_or_else(|_| "Windows PC".to_owned())
 }
 
-pub fn spawn_discovery_responder(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16) -> thread::JoinHandle<()> {
+pub fn spawn_discovery_responder(
+    stop: Arc<AtomicBool>,
+    tcp_port: u16,
+    udp_port: u16,
+) -> thread::JoinHandle<()> {
     thread::Builder::new()
         .name("ae-discover".into())
         .spawn(move || {
             let sock = match UdpSocket::bind(("0.0.0.0", UDP_DISCOVERY_PORT)) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("[discovery] Failed to bind UDP {UDP_DISCOVERY_PORT}: {e}");
+                    log::log_error(&format!("discovery bind UDP {UDP_DISCOVERY_PORT} failed: {e}"));
                     return;
                 }
             };
@@ -28,7 +33,7 @@ pub fn spawn_discovery_responder(stop: Arc<AtomicBool>, tcp_port: u16, udp_port:
             let mut buf = [0u8; 256];
             let name = hostname();
 
-            println!("[discovery] Listening on UDP {UDP_DISCOVERY_PORT} for {name}");
+            log::log_info(&format!("discovery listening on UDP {UDP_DISCOVERY_PORT} for {name}"));
             while !stop.load(Ordering::Relaxed) {
                 match sock.recv_from(&mut buf) {
                     Ok((n, src)) => {
@@ -53,7 +58,6 @@ pub fn spawn_discovery_responder(stop: Arc<AtomicBool>, tcp_port: u16, udp_port:
                     Err(_) => thread::sleep(Duration::from_millis(100)),
                 }
             }
-            let _ = (TCP_CONTROL_PORT, UDP_AUDIO_PORT);
         })
         .expect("spawn discovery thread")
 }
