@@ -229,6 +229,10 @@ fn fallback_mic(devices: &[CaptureDevice]) -> Option<String> {
 pub fn switch_to_vb_cable() -> bool {
     #[cfg(windows)]
     {
+        crate::log::log_info(&format!(
+            "audio_default switching default mic, elevated={}",
+            crate::autostart::is_elevated()
+        ));
         let devices = capture_devices();
         let Some(target) = devices.iter().find(|d| d.is_vb).cloned() else {
             crate::log::log_warn(

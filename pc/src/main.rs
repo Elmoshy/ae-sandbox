@@ -99,15 +99,13 @@ fn write_setup_file(task_ok: bool, vb_ok: bool) {
 }
 
 fn run_elevated_setup_steps(exe: &Path) -> bool {
-    let mut all_ok = true;
     let task_ok = match autostart::register(exe) {
         Ok(()) => {
             log::log_info(&format!("setup task registered path={}", exe.to_string_lossy()));
             true
         }
         Err(e) => {
-            log::log_error(&format!("setup task failed: {e}"));
-            all_ok = false;
+            log::log_warn(&format!("setup task not registered, continuing: {e}"));
             false
         }
     };
@@ -119,13 +117,25 @@ fn run_elevated_setup_steps(exe: &Path) -> bool {
             Ok(()) => true,
             Err(e) => {
                 log::log_error(&format!("setup vbcable failed: {e}"));
-                all_ok = false;
                 false
             }
         }
     };
     write_setup_file(task_ok, vb_ok);
-    all_ok
+    vb_ok
+}
+
+fn setup_ran_recently() -> bool {
+    let Ok(meta) = fs::metadata(log::setup_path()) else {
+        return false;
+    };
+    let Ok(modified) = meta.modified() else {
+        return false;
+    };
+    modified
+        .elapsed()
+        .map(|d| d.as_secs() < 10)
+        .unwrap_or(false)
 }
 
 fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
@@ -209,6 +219,12 @@ fn acquire_single_instance(tcp_port: u16) -> bool {
             }
             Err(_) => {
                 if GetLastError() == ERROR_ACCESS_DENIED {
+                    if is_server_running(tcp_port) {
+                        log::log_warn(
+                            "single-instance mutex held by another account and server is listening, exiting",
+                        );
+                        return false;
+                    }
                     match CreateMutexW(None, true, w!("Local\\AESpeakerV2Server")) {
                         Ok(h) => {
                             if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -701,6 +717,10 @@ fn main() {
     let exe_path = std::env::current_exe().unwrap_or_default();
 
     if elevated_setup {
+        if setup_ran_recently() {
+            log::log_info("elevated setup already ran moments ago, skipping");
+            std::process::exit(0);
+        }
         let ok = run_elevated_setup_steps(&exe_path);
         let code = if ok { 0 } else { 3 };
         guard::on_clean_exit(code, "elevated_setup");
