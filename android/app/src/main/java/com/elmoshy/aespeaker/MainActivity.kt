@@ -37,6 +37,7 @@ class MainActivity : Activity() {
     private val stateListener: () -> Unit = {
         audioTab.render()
         controlTab.render()
+        keyboardTab.render()
         AppState.lastNotice?.let { msg ->
             AppState.lastNotice = null
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -67,19 +68,17 @@ class MainActivity : Activity() {
             setBackgroundColor(Ui.BG)
         }
 
-        // Top Header
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
         }
-        header.addView(Ui.label(this, "AE Speaker", 18f, Ui.TEXT, bold = true).apply {
+        header.addView(Ui.label(this, "ÆSpeaker", 19f, Ui.TEXT, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         header.addView(Ui.label(this, "v2.0", 12f, Ui.LIME, bold = true))
         root.addView(header)
 
-        // Content container
         audioTab = AudioTab(
             ctx = this,
             onRequestAppsCapture = { requestAppsCapture() },
@@ -100,7 +99,6 @@ class MainActivity : Activity() {
         }
         root.addView(tabContainer)
 
-        // Bottom 3-tab bar
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(Ui.CARD)
@@ -113,6 +111,7 @@ class MainActivity : Activity() {
                 text = label
                 textSize = 13f
                 gravity = Gravity.CENTER
+                minHeight = Ui.dp(this@MainActivity, 44)
                 val vp = Ui.dp(this@MainActivity, 10)
                 setPadding(0, vp, 0, vp)
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -181,6 +180,7 @@ class MainActivity : Activity() {
         AppState.addListener(stateListener)
         audioTab.render()
         controlTab.render()
+        keyboardTab.render()
     }
 
     override fun onStop() {
