@@ -15,18 +15,15 @@ import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlin.math.max
+import kotlin.math.min
 
-/**
- * Captures either:
- *  - Phone app audio (MediaProjection / AudioPlaybackCapture) -> UDP stream_id=2 (PC speakers directly)
- *  - Phone microphone (AudioRecord MIC) -> UDP stream_id=3 (PC VB-CABLE Input)
- */
 class AudioCapture(
     private val host: String,
     private val udpPort: Int,
     private val streamId: Byte,
     private val sampleRate: Int,
     private val channels: Int,
+    private val frameMs: Int,
     private val projection: MediaProjection? = null,
     private val onStopped: (String?) -> Unit = {},
 ) {
@@ -43,7 +40,7 @@ class AudioCapture(
             try {
                 val mask = if (channels == 1) AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
                 val minBuf = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
-                val bufSize = max(minBuf, sampleRate * channels * 2 / 25) // ~40 ms
+                val bufSize = max(minBuf, sampleRate * channels * 2 / 25)
 
                 record = if (projection != null) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
@@ -74,25 +71,33 @@ class AudioCapture(
                     )
                 }
 
-                if (record!!.state != AudioRecord.STATE_INITIALIZED) {
+                if (record.state != AudioRecord.STATE_INITIALIZED) {
                     throw IllegalStateException("AudioRecord failed to initialize")
                 }
 
                 socket = DatagramSocket()
                 val addr = InetAddress.getByName(host)
-                // Keep UDP payload <= 960 bytes (5ms @ 48kHz stereo = 960B, 20ms @ 16kHz mono = 640B)
-                val maxPayload = if (sampleRate >= 44100 && channels == 2) 960 else 640
-                val packetBuf = ByteArray(Protocol.HEADER_LEN + maxPayload)
+                val frameAlign = channels * 2
+                val requestedBytes = (sampleRate * frameMs / 1000) * frameAlign
+                val rawChunk = ByteArray(max(requestedBytes, frameAlign))
+                val maxSlice = (1400 / frameAlign) * frameAlign
+                val packetBuf = ByteArray(Protocol.HEADER_LEN + maxSlice)
                 var seq = 0
 
-                record!!.startRecording()
+                record.startRecording()
                 while (running.get()) {
-                    val read = record!!.read(packetBuf, Protocol.HEADER_LEN, maxPayload)
+                    val read = record.read(rawChunk, 0, rawChunk.size)
                     if (read > 0) {
-                        Protocol.encodeHeader(packetBuf, streamId, channels, sampleRate, seq, read)
-                        seq = (seq + 1) and 0xFFFF
-                        val pkt = DatagramPacket(packetBuf, Protocol.HEADER_LEN + read, addr, udpPort)
-                        socket.send(pkt)
+                        var offset = 0
+                        while (offset < read) {
+                            val take = min(maxSlice, read - offset)
+                            System.arraycopy(rawChunk, offset, packetBuf, Protocol.HEADER_LEN, take)
+                            Protocol.encodeHeader(packetBuf, streamId, channels, sampleRate, seq, take)
+                            seq = (seq + 1) and 0xFFFF
+                            val pkt = DatagramPacket(packetBuf, Protocol.HEADER_LEN + take, addr, udpPort)
+                            socket.send(pkt)
+                            offset += take
+                        }
                     } else if (read < 0) {
                         Thread.sleep(5)
                     }
