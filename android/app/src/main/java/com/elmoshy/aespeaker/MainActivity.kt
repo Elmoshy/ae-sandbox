@@ -26,6 +26,7 @@ class MainActivity : Activity() {
         private const val REQ_APPS = 101
         private const val REQ_MIC = 102
         private const val REQ_NOTIF = 103
+        private const val REQ_APPS_MIC = 104
     }
 
     private lateinit var audioTab: AudioTab
@@ -132,6 +133,14 @@ class MainActivity : Activity() {
     }
 
     private fun requestAppsCapture() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), REQ_APPS_MIC)
+            return
+        }
+        openAppsConsent()
+    }
+
+    private fun openAppsConsent() {
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         @Suppress("DEPRECATION")
         startActivityForResult(mgr.createScreenCaptureIntent(), REQ_APPS)
@@ -149,6 +158,13 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == REQ_MIC && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             StreamService.instance?.startMicCapture()
+        }
+        if (requestCode == REQ_APPS_MIC) {
+            if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                openAppsConsent()
+            } else {
+                Toast.makeText(this, "لازم تسمح بصلاحية الميكروفون عشان صوت التطبيقات يشتغل", Toast.LENGTH_LONG).show()
+            }
         }
     }
 
