@@ -1,0 +1,77 @@
+# AE Speaker v2 Protocol
+
+AE Speaker v2 separates control and audio cleanly on the local network (LAN or USB tethering).
+The **Windows PC** is always the **server**; the **Android phone** is the **client**.
+
+## Ports
+
+- **TCP `48480`** — Control channel, PC volume/media/power commands, and real-time keyboard input (NDJSON, one UTF-8 JSON object per line `\n`).
+- **UDP `48481`** — Raw low-latency PCM16LE audio in both directions.
+- **UDP `48482`** — Auto-discovery broadcast responder.
+
+## Discovery (UDP `48482`)
+
+Phone sends UTF-8 text:
+
+```text
+AESPEAKER_DISCOVER_V2
+```
+
+PC responds to the sender address with JSON:
+
+```json
+{
+  "type": "announce",
+  "name": "DESKTOP-XXXX",
+  "tcpPort": 48480,
+  "udpPort": 48481,
+  "version": "2.0.0",
+  "hasVbCable": true,
+  "defaultOutput": "Speakers (Realtek Audio)"
+}
+```
+
+## Audio Packet Format (UDP `48481`)
+
+Fixed 12-byte header followed by interleaved `PCM16LE` samples:
+
+| Byte offset | Size | Type | Description |
+| :--- | :--- | :--- | :--- |
+| `0` | 1 | `u8` | Protocol version (`2`) |
+| `1` | 1 | `u8` | `stream_id`: `1` = PC→Phone, `2` = PhoneApps→PC Speakers, `3` = PhoneMic→PC VB-CABLE |
+| `2` | 1 | `u8` | Channels (`1` or `2`) |
+| `3` | 1 | `u8` | Flags (`0`) |
+| `4..8` | 4 | `u32 BE` | Sample rate in Hz (e.g. `48000`, `16000`) |
+| `8..10` | 2 | `u16 BE` | Wrapping sequence counter |
+| `10..12` | 2 | `u16 BE` | Payload length in bytes (`<= 1400` to avoid fragmentation) |
+| `12..` | N | bytes | Interleaved PCM16LE samples |
+
+- Because `PC → Phone` uses **WASAPI Loopback** on the normal speaker and `PhoneApps → PC` uses **WASAPI Render** on the normal speaker, **no VB-CABLE is required** for either.
+- Only `PhoneMic → PC` (`stream_id = 3`) uses `CABLE Input` so Discord/Zoom/OBS can record from `CABLE Output`.
+- All three directions can operate independently without conflicting on a single cable.
+
+## Control Channel (TCP `48480`, NDJSON)
+
+### Phone → PC
+
+- `{"t":"hello","udpPort":48481,"device":"Galaxy M31"}`
+- `{"t":"ping","ts":123456}`
+- `{"t":"stream_pc_start","sampleRate":48000,"channels":2,"mutePc":true}`
+- `{"t":"stream_pc_stop"}`
+- `{"t":"set_mute_pc","mute":true}`
+- `{"t":"pc_volume","level":0.65}` (`0.0..=1.0`)
+- `{"t":"pc_mute","muted":true}`
+- `{"t":"media","action":"play_pause"|"next"|"prev"}`
+- `{"t":"power","action":"lock"|"screen_off"|"sleep"}`
+- `{"t":"key_text","text":"مرحبا"}` (Unicode `KEYEVENTF_UNICODE`)
+- `{"t":"key_back","count":1}` (`VK_BACK`)
+- `{"t":"key_vk","key":"enter"|"tab"|"esc"|"space"|"up"|"down"|"left"|"right"|"del"|"home"|"end"}`
+- `{"t":"key_combo","combo":"ctrl+a"|"ctrl+c"|"ctrl+v"|"ctrl+z"|"ctrl+y"|"alt+tab"}`
+- `{"t":"get_status"}`
+
+### PC → Phone
+
+- `{"t":"welcome","name":"PC","version":"2.0.0","streamingPc":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":false}`
+- `{"t":"pong","ts":123456}`
+- `{"t":"status","streamingPc":true,"phoneAppsActive":false,"phoneMicActive":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":true}`
+- `{"t":"error","code":"...","message":"..."}`
