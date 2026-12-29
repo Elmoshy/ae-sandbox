@@ -14,15 +14,24 @@ object Ui {
     val CARD = Color.parseColor("#111315")
     val CARD_ALT = Color.parseColor("#191D20")
     val BORDER = Color.parseColor("#262B30")
+    val DIVIDER = Color.parseColor("#1A1E22")
+    val TRACK_OFF = Color.parseColor("#262B30")
     val LIME = Color.parseColor("#B6FF3B")
     val LIME_DIM = Color.parseColor("#1E2B0A")
     val TEXT = Color.parseColor("#F5F7F8")
     val MUTED = Color.parseColor("#8D96A0")
     val DANGER = Color.parseColor("#FF5C5C")
 
-    fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+    const val RADIUS_CARD = 18
+    const val RADIUS_CONTROL = 14
+    const val TOUCH_MIN = 56
+    const val DUR_FAST = 120L
+    const val DUR_BASE = 180L
 
-    fun rounded(fill: Int, stroke: Int = Color.TRANSPARENT, radiusDp: Int = 14, ctx: Context): GradientDrawable {
+    fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
+    fun dpf(ctx: Context, v: Float): Float = v * ctx.resources.displayMetrics.density
+
+    fun rounded(fill: Int, stroke: Int = Color.TRANSPARENT, radiusDp: Int = RADIUS_CONTROL, ctx: Context): GradientDrawable {
         return GradientDrawable().apply {
             setColor(fill)
             cornerRadius = dp(ctx, radiusDp).toFloat()
@@ -33,7 +42,7 @@ object Ui {
     fun card(ctx: Context): LinearLayout {
         return LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(CARD, BORDER, 16, ctx)
+            background = rounded(CARD, BORDER, RADIUS_CARD, ctx)
             val p = dp(ctx, 14)
             setPadding(p, p, p, p)
             layoutParams = LinearLayout.LayoutParams(
@@ -80,9 +89,10 @@ object Ui {
             setTextColor(fg)
             setTypeface(typeface, Typeface.BOLD)
             gravity = Gravity.CENTER
-            background = rounded(fill, stroke, 12, ctx)
+            minHeight = dp(ctx, TOUCH_MIN)
+            background = rounded(fill, stroke, RADIUS_CONTROL, ctx)
             val hp = dp(ctx, 14)
-            val vp = dp(ctx, 11)
+            val vp = dp(ctx, 12)
             setPadding(hp, vp, hp, vp)
             isClickable = true
             isFocusable = true
@@ -99,7 +109,27 @@ object Ui {
             gravity = Gravity.CENTER
             background = rounded(CARD_ALT, BORDER, 10, ctx)
             val hp = dp(ctx, 12)
-            val vp = dp(ctx, 8)
+            val vp = dp(ctx, 9)
+            setPadding(hp, vp, hp, vp)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(ctx, 6) }
+            isClickable = true
+            setOnClickListener { onClick() }
+        }
+    }
+
+    fun optionChip(ctx: Context, text: String, selected: Boolean, onClick: () -> Unit): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(if (selected) Ui.LIME else Ui.TEXT)
+            setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(if (selected) LIME_DIM else CARD_ALT, if (selected) LIME else BORDER, 10, ctx)
+            val hp = dp(ctx, 10)
+            val vp = dp(ctx, 7)
             setPadding(hp, vp, hp, vp)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,

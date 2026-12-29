@@ -1,9 +1,9 @@
 package com.elmoshy.aespeaker.ui
 
 import android.content.Context
+import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.SeekBar
 import android.widget.TextView
 import com.elmoshy.aespeaker.StreamService
 import com.elmoshy.aespeaker.core.AppState
@@ -12,8 +12,8 @@ import org.json.JSONObject
 class ControlTab(private val ctx: Context) {
     val root: ScrollView
     private val volLabel: TextView
-    private val volSeek: SeekBar
-    private val muteBtn: TextView
+    private val volSlider: AeSlider
+    private val muteSwitch: AeSwitch
 
     init {
         val body = LinearLayout(ctx).apply {
@@ -22,32 +22,35 @@ class ControlTab(private val ctx: Context) {
             setPadding(p, p, p, p)
         }
 
-        // Volume card
         val volCard = Ui.card(ctx)
-        volLabel = Ui.label(ctx, "صوت الويندوز: 70%", 15f, Ui.TEXT, bold = true)
+        volLabel = Ui.label(ctx, "صوت الويندوز", 15f, Ui.TEXT, bold = true)
         volCard.addView(volLabel)
-        volCard.addView(Ui.spacer(ctx, 10))
-        volSeek = SeekBar(ctx).apply {
-            max = 100
-            progress = (AppState.pcVolume * 100).toInt().coerceIn(0, 100)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
-                    if (fromUser) {
-                        volLabel.text = "صوت الويندوز: $p%"
-                        StreamService.instance?.sendControl(JSONObject().apply {
-                            put("t", "pc_volume")
-                            put("level", p / 100.0)
-                        })
-                    }
+        volCard.addView(Ui.spacer(ctx, 6))
+        volSlider = AeSlider(
+            ctx = ctx,
+            initialValue = (AppState.pcVolume * 100).toInt().coerceIn(0, 100),
+            onValueChange = { p, fromUser ->
+                if (fromUser) {
+                    StreamService.instance?.sendControl(JSONObject().apply {
+                        put("t", "pc_volume")
+                        put("level", p / 100.0)
+                    })
                 }
-                override fun onStartTrackingTouch(s: SeekBar?) {}
-                override fun onStopTrackingTouch(s: SeekBar?) {}
-            })
+            },
+            onValueCommit = { p ->
+                StreamService.instance?.sendControl(JSONObject().apply {
+                    put("t", "pc_volume")
+                    put("level", p / 100.0)
+                })
+            },
+        )
+        volCard.addView(volSlider)
+        val divider = View(ctx).apply {
+            setBackgroundColor(Ui.DIVIDER)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 1))
         }
-        volCard.addView(volSeek)
-        volCard.addView(Ui.spacer(ctx, 10))
-        muteBtn = Ui.button(ctx, "كتم صوت الويندوز") {
-            val next = !AppState.pcMuted
+        volCard.addView(divider)
+        muteSwitch = AeSwitch(ctx, "كتم صوت الويندوز", AppState.pcMuted) { next ->
             AppState.pcMuted = next
             StreamService.instance?.sendControl(JSONObject().apply {
                 put("t", "pc_mute")
@@ -55,10 +58,9 @@ class ControlTab(private val ctx: Context) {
             })
             render()
         }
-        volCard.addView(muteBtn)
+        volCard.addView(muteSwitch)
         body.addView(volCard)
 
-        // Media card
         val mediaCard = Ui.card(ctx)
         mediaCard.addView(Ui.label(ctx, "التحكم في الميديا", 15f, Ui.TEXT, bold = true))
         mediaCard.addView(Ui.spacer(ctx, 10))
@@ -78,7 +80,6 @@ class ControlTab(private val ctx: Context) {
         mediaCard.addView(mediaRow)
         body.addView(mediaCard)
 
-        // Power / Session card
         val powerCard = Ui.card(ctx)
         powerCard.addView(Ui.label(ctx, "تحكم سريع في اللاب", 15f, Ui.TEXT, bold = true))
         powerCard.addView(Ui.spacer(ctx, 10))
@@ -111,8 +112,8 @@ class ControlTab(private val ctx: Context) {
 
     fun render() {
         val pct = (AppState.pcVolume * 100).toInt().coerceIn(0, 100)
-        volLabel.text = "صوت الويندوز: $pct%${if (AppState.pcMuted) " (مكتوم)" else ""}"
-        if (volSeek.progress != pct && !volSeek.isPressed) volSeek.progress = pct
-        muteBtn.text = if (AppState.pcMuted) "إلغاء كتم الويندوز" else "كتم صوت الويندوز"
+        volLabel.text = "صوت الويندوز${if (AppState.pcMuted) " (مكتوم)" else ""}"
+        if (!volSlider.isDragging && volSlider.value != pct) volSlider.value = pct
+        if (muteSwitch.checked != AppState.pcMuted) muteSwitch.checked = AppState.pcMuted
     }
 }

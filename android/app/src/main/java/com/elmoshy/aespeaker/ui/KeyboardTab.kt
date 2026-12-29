@@ -4,21 +4,25 @@ import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.inputmethod.BaseInputConnection
 import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.TextView
 import com.elmoshy.aespeaker.StreamService
+import com.elmoshy.aespeaker.core.AppState
 import com.elmoshy.aespeaker.core.DiffEngine
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
-/**
- * Real-time keyboard tab: every typed character (Arabic/English) and every
- * backspace fires immediately to the PC over TCP using prefix diffing.
- */
 class KeyboardTab(private val ctx: Context) {
     val root: LinearLayout
+    private val statusLine: TextView
     private val input: EditText
     private var previousText = ""
     private var suppressWatcher = false
+    private val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.US)
 
     init {
         root = LinearLayout(ctx).apply {
@@ -30,10 +34,11 @@ class KeyboardTab(private val ctx: Context) {
 
         val info = Ui.card(ctx)
         info.addView(Ui.label(ctx, "الكيبورد المباشر (Live)", 15f, Ui.TEXT, bold = true))
-        info.addView(Ui.label(ctx, "كل حرف وكل مسح بيسمّع لحظيا داخل النافذة النشطة على الكمبيوتر", 12f, Ui.MUTED))
+        info.addView(Ui.spacer(ctx, 4))
+        statusLine = Ui.label(ctx, "غير متصل", 12f, Ui.MUTED)
+        info.addView(statusLine)
         root.addView(info)
 
-        // Quick keys strip
         val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         val keys = listOf(
             "Enter" to { StreamService.instance?.sendNamedKey("enter") },
@@ -66,7 +71,7 @@ class KeyboardTab(private val ctx: Context) {
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
             gravity = Gravity.TOP or Gravity.START
-            background = Ui.rounded(Ui.CARD, Ui.BORDER, 14, ctx)
+            background = Ui.rounded(Ui.CARD, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
             val p = Ui.dp(ctx, 14)
             setPadding(p, p, p, p)
             layoutParams = LinearLayout.LayoutParams(
@@ -78,8 +83,9 @@ class KeyboardTab(private val ctx: Context) {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) {
-                    if (suppressWatcher) return
-                    val current = s?.toString() ?: ""
+                    if (suppressWatcher || s == null) return
+                    if (BaseInputConnection.getComposingSpanStart(s) >= 0) return
+                    val current = s.toString()
                     val delta = DiffEngine.diff(previousText, current)
                     previousText = current
                     val svc = StreamService.instance ?: return
@@ -91,7 +97,7 @@ class KeyboardTab(private val ctx: Context) {
         root.addView(input)
         root.addView(Ui.spacer(ctx, 10))
 
-        val clearBtn = Ui.button(ctx, "مسح الخانة محليا (بدون حذف من الكمبيوتر)") {
+        val clearBtn = Ui.button(ctx, "مسح الخانة محليا") {
             suppressWatcher = true
             previousText = ""
             input.setText("")
@@ -101,6 +107,29 @@ class KeyboardTab(private val ctx: Context) {
     }
 
     fun render() {
-        // Live keyboard stays active without forcing redraws that disturb IME composition.
+        val err = AppState.lastKeyError
+        when {
+            !err.isNullOrBlank() -> {
+                statusLine.text = err
+                statusLine.setTextColor(Ui.DANGER)
+            }
+            AppState.reconnecting -> {
+                statusLine.text = "غير متصل — جاري إعادة المحاولة"
+                statusLine.setTextColor(Ui.MUTED)
+            }
+            AppState.connected && AppState.lastKeyAckMs > 0L -> {
+                val ts = timeFmt.format(Date(AppState.lastKeyAckMs))
+                statusLine.text = "متصل · آخر إرسال $ts"
+                statusLine.setTextColor(Ui.LIME)
+            }
+            AppState.connected -> {
+                statusLine.text = "متصل"
+                statusLine.setTextColor(Ui.LIME)
+            }
+            else -> {
+                statusLine.text = "غير متصل"
+                statusLine.setTextColor(Ui.MUTED)
+            }
+        }
     }
 }
