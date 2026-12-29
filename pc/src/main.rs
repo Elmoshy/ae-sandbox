@@ -558,6 +558,7 @@ fn handle_client(
     if let Some(old) = pc_stream.take() {
         old.stop();
     }
+    audio_default::restore_default();
     if let Ok(mut s) = ACTIVE_STREAM_INFO
         .get_or_init(|| std::sync::Mutex::new(String::new()))
         .lock()
