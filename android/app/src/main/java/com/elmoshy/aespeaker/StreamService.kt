@@ -333,6 +333,7 @@ class StreamService : Service() {
         micCapture?.stop()
         micCapture = null
         AppState.phoneMicActive = false
+        AppState.lastAudioInError = null
         AppState.notifyChanged()
         releaseWakeLockIfIdle()
         updateNotification()
@@ -448,6 +449,15 @@ class StreamService : Service() {
                 if (obj.has("mutePcWhileStreaming")) AppState.mutePcWhileStreaming = obj.optBoolean("mutePcWhileStreaming", false)
                 if (obj.has("pcVolume")) AppState.pcVolume = obj.optDouble("pcVolume", 0.7).toFloat()
                 if (obj.has("pcMuted")) AppState.pcMuted = obj.optBoolean("pcMuted", false)
+                val audioInError = obj.optString("audioInError", "")
+                if (audioInError.isNotEmpty()) {
+                    if (AppState.lastAudioInError != audioInError) {
+                        AppState.lastAudioInError = audioInError
+                        AppState.showNotice("ثبّت VB-CABLE على الكمبيوتر الأول")
+                    }
+                } else {
+                    AppState.lastAudioInError = null
+                }
                 AppState.notifyChanged()
                 updateNotification()
             }

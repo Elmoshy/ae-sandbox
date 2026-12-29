@@ -24,7 +24,22 @@ pub struct AudioInConfig {
 }
 
 static PROBE_CACHE: OnceLock<Mutex<Option<(Instant, DeviceSummary)>>> = OnceLock::new();
+static AUDIO_IN_ERROR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 const PROBE_TTL: Duration = Duration::from_secs(5);
+
+fn error_cell() -> &'static Mutex<Option<String>> {
+    AUDIO_IN_ERROR.get_or_init(|| Mutex::new(None))
+}
+
+pub fn set_error(msg: Option<String>) {
+    if let Ok(mut g) = error_cell().lock() {
+        *g = msg;
+    }
+}
+
+pub fn error() -> Option<String> {
+    error_cell().lock().ok().and_then(|g| g.clone())
+}
 
 fn now_ms() -> u64 {
     SystemTime::now()
@@ -139,6 +154,7 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
         }
         let Some(d) = found else {
             log::log_warn("audio_in VB-CABLE (CABLE Input) not found");
+            set_error(Some("vbcable_missing".to_owned()));
             return;
         };
         d
@@ -170,6 +186,9 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
     };
     if client.start_stream().is_err() {
         return;
+    }
+    if target_vb_cable {
+        set_error(None);
     }
 
     let label = if target_vb_cable { "VB-CABLE mic" } else { "PC speakers" };

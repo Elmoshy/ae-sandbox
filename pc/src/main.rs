@@ -265,6 +265,7 @@ fn build_status(
         "phoneMicActive": audio_in.mic_active(),
         "hasVbCable": info.has_vb_cable,
         "defaultOutput": info.default_output,
+        "audioInError": audio_in::error(),
         "pcVolume": vol,
         "pcMuted": muted,
         "mutePcWhileStreaming": mute_pc_while_streaming,
@@ -471,6 +472,11 @@ fn handle_client(
                         }
                         let apps_b = audio_in.apps_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
                         save_config(apps_b, buf);
+                        if audio_in::probe_devices_summary().has_vb_cable {
+                            audio_in::set_error(None);
+                        } else {
+                            audio_in::set_error(Some("vbcable_missing".to_owned()));
+                        }
                     }
                     _ => {}
                 }

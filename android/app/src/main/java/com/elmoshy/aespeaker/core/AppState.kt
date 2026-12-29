@@ -55,6 +55,7 @@ object AppState {
     @Volatile var bufferedMs: Int = 0
     @Volatile var lastKeyAckMs: Long = 0L
     @Volatile var lastKeyError: String? = null
+    @Volatile var lastAudioInError: String? = null
     @Volatile var lastNotice: String? = null
     @Volatile var discovered: List<DiscoveredPc> = emptyList()
 

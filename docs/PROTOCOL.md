@@ -79,6 +79,7 @@ Future optional addition (not implemented in this round): `stream_pc_pause` / `s
 
 - `{"t":"welcome","name":"PC","version":"2.0.0","streamingPc":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":false}`
 - `{"t":"pong","ts":123456}`
-- `{"t":"status","streamingPc":true,"phoneAppsActive":false,"phoneMicActive":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":true,"applied":{"pc":{"rate":48000,"channels":2,"frameMs":5},"apps":{"rate":48000,"channels":2,"bufferMs":20},"mic":{"rate":16000,"channels":1,"bufferMs":20}}}`
+- `{"t":"status","streamingPc":true,"phoneAppsActive":false,"phoneMicActive":false,"hasVbCable":true,"defaultOutput":"...","audioInError":null,"pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":true,"applied":{"pc":{"rate":48000,"channels":2,"frameMs":5},"apps":{"rate":48000,"channels":2,"bufferMs":20},"mic":{"rate":16000,"channels":1,"bufferMs":20}}}`
+  - `audioInError` is `"vbcable_missing"` when the phone mic capture is configured while VB-CABLE (`CABLE Input`) is not installed on the PC, so the phone can tell the user to install it; it is `null` once a VB-CABLE mic render stream starts successfully.
 - `{"t":"key_ok","n":2}`
 - `{"t":"error","code":"key_failed","message":"...","detail":"..."}`
