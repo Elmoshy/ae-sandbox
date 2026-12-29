@@ -9,7 +9,7 @@ use std::time::Duration;
 
 pub fn hostname() -> String {
     std::env::var("COMPUTERNAME")
-        .or_else(|| std::env::var("HOSTNAME"))
+        .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Windows PC".to_owned())
 }
 
