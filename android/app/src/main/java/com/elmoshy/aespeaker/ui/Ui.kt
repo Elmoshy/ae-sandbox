@@ -26,6 +26,7 @@ object Ui {
     const val RADIUS_CONTROL = 14
     const val TOUCH_MIN = 56
     const val DUR_FAST = 120L
+    const val DUR_NAV = 150L
     const val DUR_BASE = 180L
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()

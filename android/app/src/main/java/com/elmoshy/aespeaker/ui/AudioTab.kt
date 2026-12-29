@@ -1,6 +1,10 @@
 package com.elmoshy.aespeaker.ui
 
 import android.content.Context
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
 import android.widget.EditText
@@ -26,14 +30,24 @@ class AudioTab(
     private val discoveredBox: LinearLayout
     private val pcStreamBtn: TextView
     private val mutePcSwitch: AeSwitch
+    private val gainValue: TextView
     private val gainSlider: AeSlider
     private val appsBtn: TextView
     private val micBtn: TextView
     private val vbHint: TextView
 
-    private val pcSettingsBox: LinearLayout
-    private val appsSettingsBox: LinearLayout
-    private val micSettingsBox: LinearLayout
+    private val pcSettingsRow: AeSettingRow
+    private val appsSettingsRow: AeSettingRow
+    private val micSettingsRow: AeSettingRow
+
+    private val rates = listOf(16000, 24000, 32000, 44100, 48000)
+    private val rateLabels = listOf("16k", "24k", "32k", "44.1k", "48k")
+    private val chs = listOf(1, 2)
+    private val chLabels = listOf("Mono", "Stereo")
+    private val pcBufs = listOf(20, 30, 40, 60, 80, 100)
+    private val inBufs = listOf(10, 20, 30, 50)
+    private val pcFrames = listOf(5, 10, 20)
+    private val micFrames = listOf(10, 20, 40)
 
     init {
         val body = LinearLayout(ctx).apply {
@@ -121,10 +135,25 @@ class AudioTab(
         }
         pcOutCard.addView(div)
         pcOutCard.addView(Ui.spacer(ctx, 8))
-        pcOutCard.addView(Ui.label(ctx, "صوت التطبيق على الموبايل", 12f, Ui.MUTED))
+
+        val gainHeader = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        gainHeader.addView(Ui.label(ctx, "صوت التطبيق على الموبايل", 12f, Ui.MUTED).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        gainValue = Ui.label(ctx, "", 22f, Ui.TEXT, bold = true).apply {
+            minWidth = Ui.dp(ctx, 56)
+            gravity = Gravity.END
+        }
+        gainHeader.addView(gainValue)
+        pcOutCard.addView(gainHeader)
+
+        val initialGainPct = (AppState.phoneGain * 100 / 1.5f).toInt().coerceIn(0, 100)
         gainSlider = AeSlider(
             ctx = ctx,
-            initialValue = (AppState.phoneGain * 100 / 1.5f).toInt().coerceIn(0, 100),
+            initialValue = initialGainPct,
             onValueChange = { p, fromUser ->
                 if (fromUser) StreamService.instance?.setPhoneGain((p / 100f) * 1.5f)
             },
@@ -132,10 +161,15 @@ class AudioTab(
                 StreamService.instance?.setPhoneGain((p / 100f) * 1.5f)
             },
         )
+        gainSlider.onValueDisplay = { p -> updateGainValue(p) }
+        updateGainValue(initialGainPct)
         pcOutCard.addView(gainSlider)
 
-        pcSettingsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        pcOutCard.addView(pcSettingsBox)
+        pcSettingsRow = AeSettingRow(ctx, "إعدادات البث", AppState.pcExpanded) { open ->
+            AppState.pcExpanded = open
+            AppState.savePrefs(ctx)
+        }
+        pcOutCard.addView(pcSettingsRow)
         body.addView(pcOutCard)
 
         val phoneInCard = Ui.card(ctx)
@@ -148,8 +182,11 @@ class AudioTab(
             if (AppState.phoneAppsActive) svc.stopAppsCapture() else onRequestAppsCapture()
         }
         phoneInCard.addView(appsBtn)
-        appsSettingsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        phoneInCard.addView(appsSettingsBox)
+        appsSettingsRow = AeSettingRow(ctx, "إعدادات التطبيقات", AppState.appsExpanded) { open ->
+            AppState.appsExpanded = open
+            AppState.savePrefs(ctx)
+        }
+        phoneInCard.addView(appsSettingsRow)
 
         phoneInCard.addView(Ui.spacer(ctx, 12))
         micBtn = Ui.button(ctx, "تشغيل مايك الموبايل (VB-CABLE)") {
@@ -157,8 +194,11 @@ class AudioTab(
             if (AppState.phoneMicActive) svc.stopMicCapture() else onRequestMicPermission()
         }
         phoneInCard.addView(micBtn)
-        micSettingsBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        phoneInCard.addView(micSettingsBox)
+        micSettingsRow = AeSettingRow(ctx, "إعدادات المايك", AppState.micExpanded) { open ->
+            AppState.micExpanded = open
+            AppState.savePrefs(ctx)
+        }
+        phoneInCard.addView(micSettingsRow)
         phoneInCard.addView(Ui.spacer(ctx, 6))
         vbHint = Ui.label(ctx, "حالة VB-CABLE للمايك: غير معروفة", 11f, Ui.MUTED)
         phoneInCard.addView(vbHint)
@@ -168,7 +208,31 @@ class AudioTab(
             setBackgroundColor(Ui.BG)
             addView(body)
         }
-        rebuildSettings()
+        rebuildChips("pc")
+        rebuildChips("apps")
+        rebuildChips("mic")
+        refreshSummary()
+    }
+
+    private fun updateGainValue(pct: Int) {
+        val txt = "$pct%"
+        val sp = SpannableString(txt)
+        sp.setSpan(RelativeSizeSpan(0.55f), txt.length - 1, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sp.setSpan(ForegroundColorSpan(Ui.MUTED), txt.length - 1, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        gainValue.text = sp
+    }
+
+    private fun rateLabel(rate: Int): String {
+        val idx = rates.indexOf(rate)
+        return if (idx >= 0) rateLabels[idx] else "${rate / 1000}k"
+    }
+
+    private fun chLabel(ch: Int): String = if (ch == 1) "Mono" else "Stereo"
+
+    private fun refreshSummary() {
+        pcSettingsRow.setSummary("${rateLabel(AppState.pcRate)} · ${chLabel(AppState.pcChannels)} · ${AppState.pcFrameMs}ms · ${AppState.pcBufMs}ms")
+        appsSettingsRow.setSummary("${rateLabel(AppState.appsRate)} · ${chLabel(AppState.appsChannels)} · ${AppState.appsFrameMs}ms · ${AppState.appsBufMs}ms")
+        micSettingsRow.setSummary("${rateLabel(AppState.micRate)} · ${chLabel(AppState.micChannels)} · ${AppState.micFrameMs}ms · ${AppState.micBufMs}ms")
     }
 
     private fun chipRow(title: String, options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit): LinearLayout {
@@ -176,7 +240,7 @@ class AudioTab(
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
+                LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply { topMargin = Ui.dp(ctx, 8) }
         }
         wrap.addView(Ui.label(ctx, title, 11f, Ui.MUTED))
@@ -193,91 +257,127 @@ class AudioTab(
         return wrap
     }
 
-    private fun rebuildSettings() {
-        val rates = listOf(16000, 24000, 32000, 44100, 48000)
-        val rateLabels = listOf("16k", "24k", "32k", "44.1k", "48k")
-        val chs = listOf(1, 2)
-        val chLabels = listOf("Mono", "Stereo")
-        val pcBufs = listOf(20, 30, 40, 60, 80, 100)
-        val inBufs = listOf(10, 20, 30, 50)
-        val pcFrames = listOf(5, 10, 20)
-        val micFrames = listOf(10, 20, 40)
-
-        pcSettingsBox.removeAllViews()
-        pcSettingsBox.addView(
-            chipRow("جودة بث اللاب (Hz)", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.pcRate == r) }) { i ->
-                AppState.pcRate = rates[i]
-                AppState.savePrefs(ctx)
-                rebuildSettings()
+    private fun rebuildChips(direction: String) {
+        when (direction) {
+            "pc" -> {
+                val box = pcSettingsRow.body
+                box.removeAllViews()
+                box.addView(
+                    chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.pcRate == r) }) { i ->
+                        AppState.pcRate = rates[i]
+                        AppState.savePrefs(ctx)
+                        refreshSummary()
+                        rebuildChips("pc")
+                    }
+                )
+                box.addView(
+                    chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.pcChannels == c) }) { i ->
+                        AppState.pcChannels = chs[i]
+                        AppState.savePrefs(ctx)
+                        refreshSummary()
+                        rebuildChips("pc")
+                    }
+                )
+                box.addView(
+                    chipRow("Frame", pcFrames.map { f -> "${f}ms" to (AppState.pcFrameMs == f) }) { i ->
+                        AppState.pcFrameMs = pcFrames[i]
+                        AppState.savePrefs(ctx)
+                        refreshSummary()
+                        rebuildChips("pc")
+                    }
+                )
+                box.addView(
+                    chipRow("Jitter Buffer (Phone)", pcBufs.map { b -> "${b}ms" to (AppState.pcBufMs == b) }) { i ->
+                        StreamService.instance?.applyPcBuffer(pcBufs[i]) ?: run {
+                            AppState.pcBufMs = pcBufs[i]
+                            AppState.savePrefs(ctx)
+                        }
+                        refreshSummary()
+                        rebuildChips("pc")
+                    }
+                )
             }
-        )
-        pcSettingsBox.addView(
-            chipRow("القنوات", chs.mapIndexed { i, c -> chLabels[i] to (AppState.pcChannels == c) }) { i ->
-                AppState.pcChannels = chs[i]
-                AppState.savePrefs(ctx)
-                rebuildSettings()
+            "apps" -> {
+                val box = appsSettingsRow.body
+                box.removeAllViews()
+                box.addView(
+                    chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.appsRate == r) }) { i ->
+                        AppState.appsRate = rates[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        refreshSummary()
+                        rebuildChips("apps")
+                    }
+                )
+                box.addView(
+                    chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.appsChannels == c) }) { i ->
+                        AppState.appsChannels = chs[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        refreshSummary()
+                        rebuildChips("apps")
+                    }
+                )
+                box.addView(
+                    chipRow("Frame", pcFrames.map { f -> "${f}ms" to (AppState.appsFrameMs == f) }) { i ->
+                        AppState.appsFrameMs = pcFrames[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        refreshSummary()
+                        rebuildChips("apps")
+                    }
+                )
+                box.addView(
+                    chipRow("Render Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.appsBufMs == b) }) { i ->
+                        AppState.appsBufMs = inBufs[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        refreshSummary()
+                        rebuildChips("apps")
+                    }
+                )
             }
-        )
-        pcSettingsBox.addView(
-            chipRow("Frame / Jitter Buffer", pcFrames.map { f -> "${f}ms" to (AppState.pcFrameMs == f) }) { i ->
-                AppState.pcFrameMs = pcFrames[i]
-                AppState.savePrefs(ctx)
-                rebuildSettings()
+            "mic" -> {
+                val box = micSettingsRow.body
+                box.removeAllViews()
+                box.addView(
+                    chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.micRate == r) }) { i ->
+                        AppState.micRate = rates[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        refreshSummary()
+                        rebuildChips("mic")
+                    }
+                )
+                box.addView(
+                    chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.micChannels == c) }) { i ->
+                        AppState.micChannels = chs[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        refreshSummary()
+                        rebuildChips("mic")
+                    }
+                )
+                box.addView(
+                    chipRow("Frame", micFrames.map { f -> "${f}ms" to (AppState.micFrameMs == f) }) { i ->
+                        AppState.micFrameMs = micFrames[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        refreshSummary()
+                        rebuildChips("mic")
+                    }
+                )
+                box.addView(
+                    chipRow("Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.micBufMs == b) }) { i ->
+                        AppState.micBufMs = inBufs[i]
+                        AppState.savePrefs(ctx)
+                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        refreshSummary()
+                        rebuildChips("mic")
+                    }
+                )
             }
-        )
-        pcSettingsBox.addView(
-            chipRow("Jitter Buffer (Phone)", pcBufs.map { b -> "${b}ms" to (AppState.pcBufMs == b) }) { i ->
-                StreamService.instance?.applyPcBuffer(pcBufs[i]) ?: run {
-                    AppState.pcBufMs = pcBufs[i]
-                    AppState.savePrefs(ctx)
-                }
-                rebuildSettings()
-            }
-        )
-
-        appsSettingsBox.removeAllViews()
-        appsSettingsBox.addView(
-            chipRow("صوت التطبيقات (Rate)", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.appsRate == r) }) { i ->
-                AppState.appsRate = rates[i]
-                AppState.savePrefs(ctx)
-                StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
-                rebuildSettings()
-            }
-        )
-        appsSettingsBox.addView(
-            chipRow("Render Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.appsBufMs == b) }) { i ->
-                AppState.appsBufMs = inBufs[i]
-                AppState.savePrefs(ctx)
-                StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
-                rebuildSettings()
-            }
-        )
-
-        micSettingsBox.removeAllViews()
-        micSettingsBox.addView(
-            chipRow("المايك (Rate)", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.micRate == r) }) { i ->
-                AppState.micRate = rates[i]
-                AppState.savePrefs(ctx)
-                StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
-                rebuildSettings()
-            }
-        )
-        micSettingsBox.addView(
-            chipRow("المايك Frame", micFrames.map { f -> "${f}ms" to (AppState.micFrameMs == f) }) { i ->
-                AppState.micFrameMs = micFrames[i]
-                AppState.savePrefs(ctx)
-                StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
-                rebuildSettings()
-            }
-        )
-        micSettingsBox.addView(
-            chipRow("المايك Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.micBufMs == b) }) { i ->
-                AppState.micBufMs = inBufs[i]
-                AppState.savePrefs(ctx)
-                StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
-                rebuildSettings()
-            }
-        )
+        }
     }
 
     fun render() {
@@ -327,6 +427,7 @@ class AudioTab(
         appsBtn.text = if (AppState.phoneAppsActive) "إيقاف مشاركة صوت التطبيقات" else "مشاركة صوت التطبيقات للكمبيوتر"
         micBtn.text = if (AppState.phoneMicActive) "إيقاف مايك الموبايل" else "تشغيل مايك الموبايل (VB-CABLE)"
         vbHint.text = if (AppState.hasVbCable) "VB-CABLE مثبت (المايك يعمل منفصلا عن السماعة)" else "VB-CABLE غير مثبت (صوت التطبيقات واللاب يعملان بدونه)"
+        refreshSummary()
 
         discoveredBox.removeAllViews()
         val list = AppState.discovered
@@ -339,7 +440,7 @@ class AudioTab(
                 }
                 chip.layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
                 ).apply { topMargin = Ui.dp(ctx, 6) }
                 discoveredBox.addView(chip)
             }

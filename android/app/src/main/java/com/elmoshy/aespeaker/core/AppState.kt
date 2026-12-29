@@ -47,6 +47,10 @@ object AppState {
     @Volatile var micFrameMs: Int = 20
     @Volatile var micBufMs: Int = 20
 
+    @Volatile var pcExpanded: Boolean = false
+    @Volatile var appsExpanded: Boolean = false
+    @Volatile var micExpanded: Boolean = false
+
     @Volatile var rttMs: Int = 0
     @Volatile var bufferedMs: Int = 0
     @Volatile var lastKeyAckMs: Long = 0L
@@ -98,6 +102,10 @@ object AppState {
         micChannels = sp.getInt("micChannels", 1).coerceIn(1, 2)
         micFrameMs = sp.getInt("micFrameMs", 20)
         micBufMs = sp.getInt("micBufMs", 20).coerceIn(10, 100)
+
+        pcExpanded = sp.getBoolean("pcExpanded", false)
+        appsExpanded = sp.getBoolean("appsExpanded", false)
+        micExpanded = sp.getBoolean("micExpanded", false)
     }
 
     fun savePrefs(ctx: Context) {
@@ -117,6 +125,9 @@ object AppState {
             .putInt("micChannels", micChannels)
             .putInt("micFrameMs", micFrameMs)
             .putInt("micBufMs", micBufMs)
+            .putBoolean("pcExpanded", pcExpanded)
+            .putBoolean("appsExpanded", appsExpanded)
+            .putBoolean("micExpanded", micExpanded)
             .apply()
     }
 }

@@ -10,11 +10,12 @@ import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.view.WindowInsets
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import com.elmoshy.aespeaker.core.AppState
+import com.elmoshy.aespeaker.ui.AeBottomBar
 import com.elmoshy.aespeaker.ui.AudioTab
 import com.elmoshy.aespeaker.ui.ControlTab
 import com.elmoshy.aespeaker.ui.KeyboardTab
@@ -31,7 +32,7 @@ class MainActivity : Activity() {
     private lateinit var controlTab: ControlTab
     private lateinit var keyboardTab: KeyboardTab
     private lateinit var tabContainer: FrameLayout
-    private lateinit var navButtons: List<TextView>
+    private lateinit var bottomBar: AeBottomBar
     private var activeTab = 0
 
     private val stateListener: () -> Unit = {
@@ -71,7 +72,7 @@ class MainActivity : Activity() {
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
+            setPaddingRelative(Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 14), Ui.dp(this@MainActivity, 16), Ui.dp(this@MainActivity, 10))
         }
         header.addView(Ui.label(this, "ÆSpeaker", 19f, Ui.TEXT, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
@@ -91,7 +92,7 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 0,
-                1f
+                1f,
             )
             addView(audioTab.root)
             addView(controlTab.root)
@@ -99,26 +100,24 @@ class MainActivity : Activity() {
         }
         root.addView(tabContainer)
 
-        val nav = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Ui.CARD)
-            val p = Ui.dp(this@MainActivity, 8)
-            setPadding(p, p, p, p)
+        bottomBar = AeBottomBar(
+            ctx = this,
+            labels = listOf("الصوت", "تحكم اللاب", "كيبورد مباشر"),
+            iconRes = listOf(R.drawable.ic_nav_audio, R.drawable.ic_nav_control, R.drawable.ic_nav_keyboard),
+            onSelect = { idx -> selectTab(idx) },
+        )
+        root.addView(bottomBar)
+
+        root.setOnApplyWindowInsetsListener { _, insets ->
+            val bottom = if (Build.VERSION.SDK_INT >= 30) {
+                insets.getInsets(WindowInsets.Type.navigationBars()).bottom
+            } else {
+                @Suppress("DEPRECATION")
+                insets.systemWindowInsetBottom
+            }
+            bottomBar.setPadding(0, 0, 0, bottom)
+            insets
         }
-        val names = listOf("الصوت", "تحكم اللاب", "كيبورد مباشر")
-        navButtons = names.mapIndexed { idx, label ->
-            TextView(this).apply {
-                text = label
-                textSize = 13f
-                gravity = Gravity.CENTER
-                minHeight = Ui.dp(this@MainActivity, 44)
-                val vp = Ui.dp(this@MainActivity, 10)
-                setPadding(0, vp, 0, vp)
-                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener { selectTab(idx) }
-            }.also { nav.addView(it) }
-        }
-        root.addView(nav)
 
         setContentView(root)
         selectTab(0)
@@ -129,15 +128,7 @@ class MainActivity : Activity() {
         audioTab.root.visibility = if (idx == 0) View.VISIBLE else View.GONE
         controlTab.root.visibility = if (idx == 1) View.VISIBLE else View.GONE
         keyboardTab.root.visibility = if (idx == 2) View.VISIBLE else View.GONE
-        navButtons.forEachIndexed { i, tv ->
-            if (i == idx) {
-                tv.background = Ui.rounded(Ui.LIME_DIM, Ui.LIME, 10, this)
-                tv.setTextColor(Ui.LIME)
-            } else {
-                tv.background = null
-                tv.setTextColor(Ui.MUTED)
-            }
-        }
+        bottomBar.setSelected(idx)
     }
 
     private fun requestAppsCapture() {

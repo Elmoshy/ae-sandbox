@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
@@ -31,6 +32,11 @@ class StreamService : Service() {
         const val NOTIF_CHANNEL = "aespeaker_v2"
         const val NOTIF_ID = 2001
         const val ACTION_START_APPS = "com.elmoshy.aespeaker.START_APPS"
+        const val ACTION_TOGGLE_STREAM = "com.elmoshy.aespeaker.TOGGLE_STREAM"
+        const val ACTION_DISCONNECT = "com.elmoshy.aespeaker.DISCONNECT"
+        const val ACTION_TOGGLE_MUTE = "com.elmoshy.aespeaker.TOGGLE_MUTE"
+        const val ACTION_CONNECT = "com.elmoshy.aespeaker.CONNECT"
+        const val ACTION_STOP_SERVICE = "com.elmoshy.aespeaker.STOP_SERVICE"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
@@ -69,7 +75,7 @@ class StreamService : Service() {
         player.gain = AppState.phoneGain
         player.start()
         createChannel()
-        goForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        goForeground(currentForegroundType())
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aespeaker:v2").apply {
             setReferenceCounted(false)
@@ -82,18 +88,62 @@ class StreamService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_START_APPS) {
-            val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
-            val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
-                intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                intent.getParcelableExtra(EXTRA_RESULT_DATA)
+        when (intent?.action) {
+            ACTION_TOGGLE_STREAM -> {
+                if (AppState.streamingPc) {
+                    stopPcStream()
+                } else if (AppState.connected && AppState.pcHost.isNotBlank()) {
+                    startPcStream()
+                } else {
+                    AppState.showNotice("اتصل بالكمبيوتر أولا")
+                }
+                goForeground(currentForegroundType())
+                AppState.notifyChanged()
+                updateNotification()
+                return START_STICKY
             }
-            if (data != null) {
-                startAppsCapture(code, data)
-            } else {
-                AppState.showNotice("تم رفض صلاحية التقاط صوت التطبيقات")
+            ACTION_DISCONNECT -> {
+                disconnect()
+                goForeground(currentForegroundType())
+                updateNotification()
+                return START_STICKY
+            }
+            ACTION_TOGGLE_MUTE -> {
+                setMutePcWhileStreaming(!AppState.mutePcWhileStreaming)
+                goForeground(currentForegroundType())
+                updateNotification()
+                return START_STICKY
+            }
+            ACTION_CONNECT -> {
+                if (AppState.pcHost.isNotBlank()) {
+                    connectTo(AppState.pcHost)
+                }
+                goForeground(currentForegroundType())
+                AppState.notifyChanged()
+                updateNotification()
+                return START_STICKY
+            }
+            ACTION_STOP_SERVICE -> {
+                disconnect()
+                stopAppsCapture()
+                stopMicCapture()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            ACTION_START_APPS -> {
+                val code = intent.getIntExtra(EXTRA_RESULT_CODE, 0)
+                val data: Intent? = if (Build.VERSION.SDK_INT >= 33) {
+                    intent.getParcelableExtra(EXTRA_RESULT_DATA, Intent::class.java)
+                } else {
+                    @Suppress("DEPRECATION")
+                    intent.getParcelableExtra(EXTRA_RESULT_DATA)
+                }
+                if (data != null) {
+                    startAppsCapture(code, data)
+                } else {
+                    AppState.showNotice("تم رفض صلاحية التقاط صوت التطبيقات")
+                }
             }
         }
         return START_STICKY
@@ -183,6 +233,7 @@ class StreamService : Service() {
         tcp = null
         AppState.connected = false
         AppState.reconnecting = false
+        releaseWakeLockIfIdle()
         AppState.notifyChanged()
         updateNotification()
     }
@@ -203,8 +254,11 @@ class StreamService : Service() {
 
     fun stopPcStream() {
         player.stop()
+        AppState.streamingPc = false
         sendControl(JSONObject().put("t", "stream_pc_stop"))
         releaseWakeLockIfIdle()
+        AppState.notifyChanged()
+        updateNotification()
     }
 
     fun setMutePcWhileStreaming(mute: Boolean) {
@@ -215,6 +269,7 @@ class StreamService : Service() {
             put("mute", mute)
         })
         AppState.notifyChanged()
+        updateNotification()
     }
 
     fun setPhoneGain(g: Float) {
@@ -262,6 +317,7 @@ class StreamService : Service() {
                 if (err != null) AppState.showNotice("المايك توقف: $err")
                 else AppState.notifyChanged()
                 releaseWakeLockIfIdle()
+                updateNotification()
             },
         )
         micCapture = cap
@@ -277,6 +333,7 @@ class StreamService : Service() {
         AppState.phoneMicActive = false
         AppState.notifyChanged()
         releaseWakeLockIfIdle()
+        updateNotification()
     }
 
     private fun startAppsCapture(resultCode: Int, data: Intent) {
@@ -310,6 +367,7 @@ class StreamService : Service() {
                 if (err != null) AppState.showNotice("صوت التطبيقات توقف: $err")
                 else AppState.notifyChanged()
                 releaseWakeLockIfIdle()
+                updateNotification()
             },
         )
         appsCapture = cap
@@ -327,6 +385,7 @@ class StreamService : Service() {
         AppState.phoneAppsActive = false
         AppState.notifyChanged()
         releaseWakeLockIfIdle()
+        updateNotification()
     }
 
     fun sendControl(obj: JSONObject) {
@@ -456,6 +515,13 @@ class StreamService : Service() {
         }
     }
 
+    private fun currentForegroundType(): Int {
+        var t = ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        if (AppState.phoneMicActive) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        if (AppState.phoneAppsActive) t = t or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+        return t
+    }
+
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val ch = NotificationChannel(NOTIF_CHANNEL, getString(R.string.app_name), NotificationManager.IMPORTANCE_LOW)
@@ -467,7 +533,14 @@ class StreamService : Service() {
     private fun goForeground(type: Int) {
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIF_ID, notif, type)
+            try {
+                startForeground(NOTIF_ID, notif, type)
+            } catch (t: Throwable) {
+                if (AppState.phoneAppsActive) {
+                    AppState.showNotice(t.javaClass.simpleName)
+                }
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+            }
         } else {
             startForeground(NOTIF_ID, notif)
         }
@@ -481,20 +554,38 @@ class StreamService : Service() {
         }
     }
 
+    private fun serviceActionIntent(action: String, reqCode: Int): PendingIntent {
+        val intent = Intent(this, StreamService::class.java).setAction(action)
+        return PendingIntent.getForegroundService(
+            this,
+            reqCode,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun notifAction(iconRes: Int, title: String, action: String, reqCode: Int): Notification.Action {
+        return Notification.Action.Builder(
+            Icon.createWithResource(this, iconRes),
+            title,
+            serviceActionIntent(action, reqCode),
+        ).build()
+    }
+
     private fun buildNotification(): Notification {
         val openIntent = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val pcLabel = AppState.pcName.ifBlank { AppState.pcHost }
         val text = when {
-            AppState.streamingPc -> "بث صوت الكمبيوتر نشط (${AppState.pcName})"
-            AppState.phoneAppsActive -> "مشاركة صوت التطبيقات للكمبيوتر نشطة"
-            AppState.phoneMicActive -> "مايك الموبايل نشط"
-            AppState.connected -> "متصل بـ ${AppState.pcName}"
+            AppState.streamingPc -> "بث صوت الكمبيوتر نشط ($pcLabel)"
+            AppState.connected -> "متصل بـ $pcLabel"
             AppState.reconnecting -> "جاري إعادة الاتصال..."
             else -> "جاهز للاتصال"
         }
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(this, NOTIF_CHANNEL)
         } else {
             @Suppress("DEPRECATION")
@@ -505,6 +596,41 @@ class StreamService : Service() {
             .setContentText(text)
             .setContentIntent(openIntent)
             .setOngoing(true)
-            .build()
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setCategory(Notification.CATEGORY_SERVICE)
+
+        if (Build.VERSION.SDK_INT >= 31) {
+            builder.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+        }
+
+        when {
+            AppState.streamingPc -> {
+                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف مؤقت", ACTION_TOGGLE_STREAM, 1))
+                builder.addAction(notifAction(R.drawable.ic_link_off, "قطع الاتصال", ACTION_DISCONNECT, 2))
+                val muteTitle = if (AppState.mutePcWhileStreaming) "إلغاء الكتم" else "كتم اللاب"
+                val muteIcon = if (AppState.mutePcWhileStreaming) R.drawable.ic_volume_on else R.drawable.ic_volume_off
+                builder.addAction(notifAction(muteIcon, muteTitle, ACTION_TOGGLE_MUTE, 3))
+            }
+            AppState.connected -> {
+                builder.addAction(notifAction(R.drawable.ic_play, "تشغيل", ACTION_TOGGLE_STREAM, 1))
+                builder.addAction(notifAction(R.drawable.ic_link_off, "قطع الاتصال", ACTION_DISCONNECT, 2))
+                val muteTitle = if (AppState.mutePcWhileStreaming) "إلغاء الكتم" else "كتم اللاب"
+                val muteIcon = if (AppState.mutePcWhileStreaming) R.drawable.ic_volume_on else R.drawable.ic_volume_off
+                builder.addAction(notifAction(muteIcon, muteTitle, ACTION_TOGGLE_MUTE, 3))
+            }
+            AppState.reconnecting -> {
+                builder.addAction(notifAction(R.drawable.ic_link_off, "إلغاء المحاولة", ACTION_DISCONNECT, 2))
+                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف الخدمة", ACTION_STOP_SERVICE, 5))
+            }
+            else -> {
+                if (AppState.pcHost.isNotBlank()) {
+                    builder.addAction(notifAction(R.drawable.ic_play, "اتصال", ACTION_CONNECT, 4))
+                }
+                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف الخدمة", ACTION_STOP_SERVICE, 5))
+            }
+        }
+
+        return builder.build()
     }
 }

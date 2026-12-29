@@ -6,7 +6,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -16,160 +15,125 @@ import android.view.accessibility.AccessibilityNodeInfo
 class AeSlider(
     ctx: Context,
     initialValue: Int = 70,
-    var onValueChange: (value: Int, fromUser: Boolean) -> Unit = { _, _ -> },
-    var onValueCommit: (value: Int) -> Unit = {},
+    private val onValueChange: (Int, Boolean) -> Unit = { _, _ -> },
+    private val onValueCommit: (Int) -> Unit = {},
 ) : View(ctx) {
+
+    var onValueDisplay: ((Int) -> Unit)? = null
 
     var value: Int = initialValue.coerceIn(0, 100)
         set(v) {
             val clamped = v.coerceIn(0, 100)
-            if (field != clamped) {
-                field = clamped
-                contentDescription = "$clamped%"
-                invalidate()
-            }
+            if (field == clamped) return
+            field = clamped
+            contentDescription = "$clamped%"
+            onValueDisplay?.invoke(clamped)
+            invalidate()
         }
 
     var isDragging: Boolean = false
         private set
 
-    private val density = ctx.resources.displayMetrics.density
-    private val sp = ctx.resources.displayMetrics.scaledDensity
-    private val totalH = 72f * density
-    private val trackH = 10f * density
-    private val thumbRestR = 15f * density
-    private val thumbDragR = 17f * density
-    private var currentThumbR = thumbRestR
-    private val chipW = 44f * density
-    private val chipH = 26f * density
-    private val padStart = 18f * density
-    private val readoutReserve = 66f * density
-
-    private var showChip = false
-    private var lastDispatchMs = 0L
-    private var lastTickDecade = initialValue / 10
-    private var thumbAnim: ValueAnimator? = null
-    private val hideChipRunnable = Runnable {
-        showChip = false
-        invalidate()
+    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.TRACK_OFF
+        style = Paint.Style.FILL
+    }
+    private val activePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.LIME
+        style = Paint.Style.FILL
+    }
+    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.BORDER
+        style = Paint.Style.STROKE
+        strokeWidth = Ui.dpf(ctx, 1f)
+    }
+    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(102, 141, 150, 160)
+        style = Paint.Style.FILL
+    }
+    private val thumbFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.TEXT
+        style = Paint.Style.FILL
+    }
+    private val thumbRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Ui.BG
+        style = Paint.Style.STROKE
+        strokeWidth = Ui.dpf(ctx, 2f)
     }
 
     private val trackRect = RectF()
     private val activeRect = RectF()
-    private val chipRect = RectF()
 
-    private val trackOffPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.TRACK_OFF }
-    private val trackOnPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.LIME }
-    private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.BORDER
-        style = Paint.Style.STROKE
-        strokeWidth = 1f * density
-    }
-    private val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.argb(102, Color.red(Ui.MUTED), Color.green(Ui.MUTED), Color.blue(Ui.MUTED))
-        strokeWidth = 2f * density
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val thumbRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.BG }
-    private val thumbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.TEXT
-        setShadowLayer(2f * density, 0f, 1f * density, Color.argb(120, 0, 0, 0))
-    }
-    private val chipPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.CARD_ALT }
-    private val chipTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.TEXT
-        textSize = 12f * sp
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
-    }
-    private val readoutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.TEXT
-        textSize = 28f * sp
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
-        textAlign = Paint.Align.RIGHT
-    }
-    private val pctPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Ui.MUTED
-        textSize = 13f * sp
-        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
-        textAlign = Paint.Align.RIGHT
-    }
+    private val insetPx = Ui.dpf(ctx, 24f)
+    private val trackH = Ui.dpf(ctx, 8f)
+    private val thumbRestR = Ui.dpf(ctx, 10f)
+    private val thumbDragR = Ui.dpf(ctx, 12f)
+    private val tickW = Ui.dpf(ctx, 2f)
+    private val tickH = Ui.dpf(ctx, 6f)
+    private val tickGap = Ui.dpf(ctx, 4f)
+    private val ticks = intArrayOf(0, 25, 50, 75, 100)
+
+    private var currentThumbR = thumbRestR
+    private var lastDispatchMs = 0L
+    private var lastHapticBucket = initialValue / 10
+    private var thumbAnim: ValueAnimator? = null
 
     init {
+        minimumHeight = Ui.dp(ctx, 56)
         isClickable = true
         isFocusable = true
-        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = "$value%"
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        post { onValueDisplay?.invoke(value) }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val desiredH = Ui.dp(context, 56)
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val h = totalH.toInt()
-        setMeasuredDimension(resolveSize(w, widthMeasureSpec), resolveSize(h, heightMeasureSpec))
+        val h = resolveSize(desiredH, heightMeasureSpec)
+        setMeasuredDimension(w, h)
     }
 
-    private fun trackLeft() = padStart
-    private fun trackRight() = (width - readoutReserve).coerceAtLeast(padStart + 40f * density)
-    private fun trackWidth() = (trackRight() - trackLeft()).coerceAtLeast(1f)
-    private fun thumbX() = trackLeft() + trackWidth() * (value / 100f)
+    private fun trackLeft(): Float = insetPx
+    private fun trackRight(): Float = (width - insetPx).coerceAtLeast(trackLeft() + 1f)
 
     override fun onDraw(canvas: Canvas) {
-        val cy = height * 0.56f
+        super.onDraw(canvas)
+        val cy = height / 2f
         val left = trackLeft()
         val right = trackRight()
-        val tw = right - left
-        val halfTrack = trackH / 2f
-        val alphaFactor = if (isEnabled) 255 else 76
+        val r = trackH / 2f
 
-        trackOffPaint.alpha = alphaFactor
-        trackOnPaint.alpha = alphaFactor
-        borderPaint.alpha = alphaFactor
-        readoutPaint.color = if (isEnabled) Ui.TEXT else Ui.MUTED
+        val trackAlpha = if (isEnabled) 255 else 77
+        trackPaint.alpha = trackAlpha
+        borderPaint.alpha = trackAlpha
+        activePaint.alpha = trackAlpha
 
-        trackRect.set(left, cy - halfTrack, right, cy + halfTrack)
-        canvas.drawRoundRect(trackRect, halfTrack, halfTrack, trackOffPaint)
+        trackRect.set(left, cy - r, right, cy + r)
+        canvas.drawRoundRect(trackRect, r, r, trackPaint)
+        canvas.drawRoundRect(trackRect, r, r, borderPaint)
 
-        val tx = left + tw * (value / 100f)
+        val ratio = value / 100f
+        val tx = left + (right - left) * ratio
         if (value > 0) {
-            activeRect.set(left, cy - halfTrack, tx, cy + halfTrack)
-            canvas.drawRoundRect(activeRect, halfTrack, halfTrack, trackOnPaint)
+            activeRect.set(left, cy - r, tx.coerceAtLeast(left + r), cy + r)
+            canvas.drawRoundRect(activeRect, r, r, activePaint)
         }
-        canvas.drawRoundRect(trackRect, halfTrack, halfTrack, borderPaint)
 
-        val tickTop = cy + halfTrack + 6f * density
-        val tickBot = tickTop + 7f * density
-        for (i in 0..4) {
-            val tickX = left + tw * (i / 4f)
-            canvas.drawLine(tickX, tickTop, tickX, tickBot, tickPaint)
+        val tickTop = cy + r + tickGap
+        for (i in ticks.indices) {
+            val x = left + (right - left) * (ticks[i] / 100f)
+            canvas.drawRect(x - tickW / 2f, tickTop, x + tickW / 2f, tickTop + tickH, tickPaint)
         }
 
         if (isEnabled) {
-            val ringR = currentThumbR + 3f * density
-            canvas.drawCircle(tx, cy, ringR, thumbRingPaint)
-            canvas.drawCircle(tx, cy, currentThumbR, thumbPaint)
+            canvas.drawCircle(tx, cy, currentThumbR, thumbFillPaint)
+            canvas.drawCircle(tx, cy, currentThumbR, thumbRingPaint)
         }
-
-        if (showChip && isEnabled) {
-            val cx = tx.coerceIn(chipW / 2f + 2f * density, (right - chipW / 2f).coerceAtLeast(chipW / 2f))
-            val chipTop = (cy - currentThumbR - chipH - 8f * density).coerceAtLeast(2f * density)
-            chipRect.set(cx - chipW / 2f, chipTop, cx + chipW / 2f, chipTop + chipH)
-            canvas.drawRoundRect(chipRect, 8f * density, 8f * density, chipPaint)
-            canvas.drawRoundRect(chipRect, 8f * density, 8f * density, borderPaint)
-            val textY = chipRect.centerY() - (chipTextPaint.descent() + chipTextPaint.ascent()) / 2f
-            canvas.drawText("$value%", cx, textY, chipTextPaint)
-        }
-
-        val numStr = "$value"
-        val rx = width - 16f * density
-        val ry = cy + 9f * density
-        canvas.drawText("%", width - 2f * density, ry - 1f * density, pctPaint)
-        canvas.drawText(numStr, rx, ry, readoutPaint)
     }
 
-    private fun animateThumb(target: Float) {
+    private fun animateThumb(toR: Float) {
         thumbAnim?.cancel()
-        thumbAnim = ValueAnimator.ofFloat(currentThumbR, target).apply {
+        thumbAnim = ValueAnimator.ofFloat(currentThumbR, toR).apply {
             duration = Ui.DUR_FAST
             addUpdateListener {
                 currentThumbR = it.animatedValue as Float
@@ -179,48 +143,50 @@ class AeSlider(
         }
     }
 
+    private fun updateFromX(x: Float, forceDispatch: Boolean) {
+        val left = trackLeft()
+        val right = trackRight()
+        val ratio = ((x - left) / (right - left)).coerceIn(0f, 1f)
+        val next = (ratio * 100f).toInt().coerceIn(0, 100)
+        val changed = next != value
+        if (changed) {
+            value = next
+            val bucket = next / 10
+            if (bucket != lastHapticBucket) {
+                lastHapticBucket = bucket
+                performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            }
+        }
+        val now = System.currentTimeMillis()
+        if (forceDispatch || (changed && now - lastDispatchMs >= 60L)) {
+            lastDispatchMs = now
+            onValueChange(value, true)
+        }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (!isEnabled) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
-                removeCallbacks(hideChipRunnable)
                 isDragging = true
-                showChip = true
                 animateThumb(thumbDragR)
-                updateFromTouch(event.x, force = true)
+                updateFromX(event.x, true)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                updateFromTouch(event.x, force = false)
+                updateFromX(event.x, false)
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                parent?.requestDisallowInterceptTouchEvent(false)
                 isDragging = false
                 animateThumb(thumbRestR)
+                updateFromX(event.x, true)
                 onValueCommit(value)
-                postDelayed(hideChipRunnable, 800L)
                 return true
             }
         }
         return super.onTouchEvent(event)
-    }
-
-    private fun updateFromTouch(x: Float, force: Boolean) {
-        val ratio = ((x - trackLeft()) / trackWidth()).coerceIn(0f, 1f)
-        val next = (ratio * 100f).toInt()
-        val decade = next / 10
-        if (decade != lastTickDecade) {
-            lastTickDecade = decade
-            performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-        }
-        value = next
-        val now = System.currentTimeMillis()
-        if (force || now - lastDispatchMs >= 60L) {
-            lastDispatchMs = now
-            onValueChange(next, true)
-        }
     }
 
     override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
@@ -235,9 +201,9 @@ class AeSlider(
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
-        if (action == android.R.id.accessibilityActionSetProgress && arguments != null) {
+        if (action == AccessibilityNodeInfo.ACTION_SET_PROGRESS && arguments != null) {
             val target = arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value.toFloat())
-            value = target.toInt()
+            value = target.toInt().coerceIn(0, 100)
             onValueChange(value, true)
             onValueCommit(value)
             return true

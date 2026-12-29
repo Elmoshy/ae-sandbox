@@ -57,9 +57,9 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 
 - `{"t":"hello","udpPort":48481,"device":"Galaxy M31"}`
 - `{"t":"ping","ts":123456}`
-- `{"t":"stream_pc_start","sampleRate":48000,"channels":2,"mutePc":true,"frameMs":5,"bufferMs":30}`
+- `{"t":"stream_pc_start","sampleRate":48000,"channels":2,"mutePc":true,"frameMs":5,"bufferMs":30}` — sending this while a session is already running stops the old session first, which is how notification resume works.
 - `{"t":"stream_pc_stop"}`
-- `{"t":"set_mute_pc","mute":true}`
+- `{"t":"set_mute_pc","mute":true}` — applied immediately only while a `stream_pc_start` session exists; with no active session the server stores the flag and applies it at the next start.
 - `{"t":"audio_in_cfg","direction":"apps"|"mic","sampleRate":48000,"channels":2,"frameMs":5,"bufferMs":20}`
 - `{"t":"pc_volume","level":0.65}` (`0.0..=1.0`)
 - `{"t":"pc_mute","muted":true}`
@@ -72,6 +72,8 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 - `{"t":"get_status"}`
 
 Server clamps incoming rates (`16000|24000|32000|44100|48000`), channels (`1|2`), `frameMs` (`5..=40`), and `bufferMs` (`10..=100`), and persists PC render buffer settings in `%LOCALAPPDATA%\AESpeaker\config.json`.
+
+Future optional addition (not implemented in this round): `stream_pc_pause` / `stream_pc_resume` to avoid the ~200–400 ms WASAPI restart on stop+start.
 
 ### PC → Phone
 

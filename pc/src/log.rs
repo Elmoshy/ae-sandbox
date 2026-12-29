@@ -9,8 +9,8 @@ const MAX_LOG_BYTES: u64 = 1_048_576;
 
 struct Logger {
     file: Mutex<Option<File>>,
-    path: PathBuf,
     mirror_console: AtomicBool,
+    last_error: Mutex<Option<String>>,
 }
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
@@ -36,6 +36,18 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.json")
 }
 
+pub fn setup_path() -> PathBuf {
+    data_dir().join("setup.json")
+}
+
+pub fn run_path() -> PathBuf {
+    data_dir().join("run.json")
+}
+
+pub fn guard_path() -> PathBuf {
+    data_dir().join("guard.json")
+}
+
 pub fn init(mirror_console: bool) -> PathBuf {
     let dir = data_dir();
     let _ = fs::create_dir_all(&dir);
@@ -48,13 +60,13 @@ pub fn init(mirror_console: bool) -> PathBuf {
     let file = OpenOptions::new().create(true).append(true).open(&path).ok();
     let _ = LOGGER.set(Logger {
         file: Mutex::new(file),
-        path: path.clone(),
         mirror_console: AtomicBool::new(mirror_console),
+        last_error: Mutex::new(None),
     });
     path
 }
 
-fn timestamp_iso() -> String {
+pub fn timestamp_iso() -> String {
     let d = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -66,6 +78,11 @@ fn timestamp_iso() -> String {
 pub fn log_line(level: &str, msg: &str) {
     let line = format!("{} {} {}\n", timestamp_iso(), level, msg);
     if let Some(logger) = LOGGER.get() {
+        if level == "ERROR" {
+            if let Ok(mut e) = logger.last_error.lock() {
+                *e = Some(msg.to_owned());
+            }
+        }
         if logger.mirror_console.load(Ordering::Relaxed) {
             let _ = std::io::stdout().write_all(line.as_bytes());
             let _ = std::io::stdout().flush();
@@ -77,6 +94,22 @@ pub fn log_line(level: &str, msg: &str) {
             }
         }
     }
+}
+
+pub fn flush() {
+    if let Some(logger) = LOGGER.get() {
+        if let Ok(mut guard) = logger.file.lock() {
+            if let Some(f) = guard.as_mut() {
+                let _ = f.flush();
+            }
+        }
+    }
+}
+
+pub fn last_error() -> Option<String> {
+    LOGGER
+        .get()
+        .and_then(|l| l.last_error.lock().ok().and_then(|g| g.clone()))
 }
 
 pub fn log_info(msg: &str) {

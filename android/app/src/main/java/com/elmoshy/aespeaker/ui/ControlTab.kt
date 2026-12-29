@@ -1,6 +1,11 @@
 package com.elmoshy.aespeaker.ui
 
 import android.content.Context
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -12,6 +17,7 @@ import org.json.JSONObject
 class ControlTab(private val ctx: Context) {
     val root: ScrollView
     private val volLabel: TextView
+    private val volValue: TextView
     private val volSlider: AeSlider
     private val muteSwitch: AeSwitch
 
@@ -23,9 +29,21 @@ class ControlTab(private val ctx: Context) {
         }
 
         val volCard = Ui.card(ctx)
-        volLabel = Ui.label(ctx, "صوت الويندوز", 15f, Ui.TEXT, bold = true)
-        volCard.addView(volLabel)
-        volCard.addView(Ui.spacer(ctx, 6))
+        val volHeader = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        volLabel = Ui.label(ctx, "صوت الويندوز", 15f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        volValue = Ui.label(ctx, "", 22f, Ui.TEXT, bold = true).apply {
+            minWidth = Ui.dp(ctx, 56)
+            gravity = Gravity.END
+        }
+        volHeader.addView(volLabel)
+        volHeader.addView(volValue)
+        volCard.addView(volHeader)
+        volCard.addView(Ui.spacer(ctx, 4))
         volSlider = AeSlider(
             ctx = ctx,
             initialValue = (AppState.pcVolume * 100).toInt().coerceIn(0, 100),
@@ -44,6 +62,8 @@ class ControlTab(private val ctx: Context) {
                 })
             },
         )
+        volSlider.onValueDisplay = { p -> updateVolValue(p) }
+        updateVolValue((AppState.pcVolume * 100).toInt().coerceIn(0, 100))
         volCard.addView(volSlider)
         val divider = View(ctx).apply {
             setBackgroundColor(Ui.DIVIDER)
@@ -96,6 +116,14 @@ class ControlTab(private val ctx: Context) {
         }
     }
 
+    private fun updateVolValue(pct: Int) {
+        val txt = "$pct%"
+        val sp = SpannableString(txt)
+        sp.setSpan(RelativeSizeSpan(0.55f), txt.length - 1, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        sp.setSpan(ForegroundColorSpan(Ui.MUTED), txt.length - 1, txt.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        volValue.text = sp
+    }
+
     private fun sendMedia(action: String) {
         StreamService.instance?.sendControl(JSONObject().apply {
             put("t", "media")
@@ -114,6 +142,7 @@ class ControlTab(private val ctx: Context) {
         val pct = (AppState.pcVolume * 100).toInt().coerceIn(0, 100)
         volLabel.text = "صوت الويندوز${if (AppState.pcMuted) " (مكتوم)" else ""}"
         if (!volSlider.isDragging && volSlider.value != pct) volSlider.value = pct
+        if (!volSlider.isDragging) updateVolValue(pct)
         if (muteSwitch.checked != AppState.pcMuted) muteSwitch.checked = AppState.pcMuted
     }
 }

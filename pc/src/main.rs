@@ -2,12 +2,15 @@
 
 mod audio_in;
 mod audio_out;
+mod autostart;
 mod control;
 mod discovery;
+mod guard;
 mod keyboard;
 mod log;
 mod protocol;
 mod tray;
+mod vbcable;
 
 use audio_in::AudioInState;
 use audio_out::PcStreamHandle;
@@ -16,6 +19,7 @@ use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
@@ -24,19 +28,28 @@ use std::time::Duration;
 static ACTIVE_CLIENTS: AtomicUsize = AtomicUsize::new(0);
 static ACTIVE_STREAM_INFO: std::sync::OnceLock<std::sync::Mutex<String>> =
     std::sync::OnceLock::new();
+static MUTEX_HOLDER: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
 
 fn update_tray_tooltip(tcp_port: u16) {
+    if guard::safe_mode() {
+        tray::update_tooltip("ÆSpeaker · متوقف بعد أعطال متكررة");
+        return;
+    }
     let clients = ACTIVE_CLIENTS.load(Ordering::Relaxed);
     let stream_info = ACTIVE_STREAM_INFO
         .get_or_init(|| std::sync::Mutex::new(String::new()))
         .lock()
         .map(|s| s.clone())
         .unwrap_or_default();
-    let label = if clients == 1 { "1 client" } else { &format!("{clients} clients") };
-    let tip = if stream_info.is_empty() {
-        format!("Æ Speaker · {tcp_port} · {label}")
+    let label = if clients == 1 {
+        "1 client".to_owned()
     } else {
-        format!("Æ Speaker · {tcp_port} · {label} · {stream_info}")
+        format!("{clients} clients")
+    };
+    let tip = if stream_info.is_empty() {
+        format!("ÆSpeaker · {tcp_port} · {label}")
+    } else {
+        format!("ÆSpeaker · {tcp_port} · {label} · {stream_info}")
     };
     tray::update_tooltip(&tip);
 }
@@ -68,6 +81,52 @@ fn save_config(apps_buffer_ms: u32, mic_buffer_ms: u32) {
     }
 }
 
+fn write_setup_file(task_ok: bool, vb_ok: bool) {
+    let path = log::setup_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    let body = json!({
+        "taskRegistered": task_ok,
+        "vbcableInstalled": vb_ok,
+        "at": log::timestamp_iso(),
+        "version": APP_VERSION,
+    });
+    if let Ok(text) = serde_json::to_string_pretty(&body) {
+        let _ = fs::write(path, text);
+    }
+}
+
+fn run_elevated_setup_steps(exe: &Path) -> bool {
+    let mut all_ok = true;
+    let task_ok = match autostart::register(exe) {
+        Ok(()) => {
+            log::log_info(&format!("setup task registered path={}", exe.to_string_lossy()));
+            true
+        }
+        Err(e) => {
+            log::log_error(&format!("setup task failed: {e}"));
+            all_ok = false;
+            false
+        }
+    };
+    let vb_ok = if vbcable::is_installed() {
+        log::log_info("setup vbcable already installed");
+        true
+    } else {
+        match vbcable::install_silent() {
+            Ok(()) => true,
+            Err(e) => {
+                log::log_error(&format!("setup vbcable failed: {e}"));
+                all_ok = false;
+                false
+            }
+        }
+    };
+    write_setup_file(task_ok, vb_ok);
+    all_ok
+}
+
 fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
     let info = audio_in::probe_devices_summary_fresh();
     let (vol, muted) = control::get_master_volume();
@@ -82,6 +141,9 @@ fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
         "tcpPort": tcp_port,
         "udpPort": udp_port,
         "clients": ACTIVE_CLIENTS.load(Ordering::Relaxed),
+        "autostart": autostart::status_json(),
+        "vbcable": vbcable::status_json(),
+        "guard": guard::status_json(),
     });
     let path = log::status_path();
     if let Some(parent) = path.parent() {
@@ -92,6 +154,21 @@ fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
     }
     body
 }
+
+#[cfg(windows)]
+fn suppress_error_dialogs() {
+    use windows::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX, SetErrorMode,
+    };
+    unsafe {
+        let _ = SetErrorMode(
+            SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn suppress_error_dialogs() {}
 
 #[cfg(windows)]
 fn print_to_console(text: &str) {
@@ -111,15 +188,40 @@ fn print_to_console(text: &str) {
 
 #[cfg(windows)]
 fn acquire_single_instance() -> bool {
-    use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError};
+    use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::w;
     unsafe {
-        let handle = CreateMutexW(None, true, w!("Global\\AESpeakerV2Server"));
-        if handle.is_err() {
-            return true;
+        match CreateMutexW(None, true, w!("Global\\AESpeakerV2Server")) {
+            Ok(h) => {
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    return false;
+                }
+                let _ = MUTEX_HOLDER.set(h.0 as isize);
+                log::log_info("single-instance mutex namespace=Global");
+                true
+            }
+            Err(_) => {
+                if GetLastError() == ERROR_ACCESS_DENIED {
+                    match CreateMutexW(None, true, w!("Local\\AESpeakerV2Server")) {
+                        Ok(h) => {
+                            if GetLastError() == ERROR_ALREADY_EXISTS {
+                                return false;
+                            }
+                            let _ = MUTEX_HOLDER.set(h.0 as isize);
+                            log::log_info("single-instance mutex namespace=Local");
+                            true
+                        }
+                        Err(_) => {
+                            log::log_warn("single-instance mutex fallback failed");
+                            true
+                        }
+                    }
+                } else {
+                    true
+                }
+            }
         }
-        GetLastError() != ERROR_ALREADY_EXISTS
     }
 }
 
@@ -486,6 +588,7 @@ fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_
     let _ = write_status_file(tcp_port, udp_port, true);
 
     while !stop.load(Ordering::Relaxed) {
+        guard::maybe_clear_after_stable_run();
         match listener.accept() {
             Ok((stream, peer)) => {
                 let st = audio_in_state.clone();
@@ -507,20 +610,28 @@ fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_
 
 fn help_text() -> String {
     format!(
-        "Æ Speaker v{APP_VERSION} Server\n\
+        "ÆSpeaker v{APP_VERSION} Server\n\
          Usage:\n\
            aespeaker-server [--tcp-port 48480] [--udp-port 48481] [--console]\n\
-           aespeaker-server --status\n\
+           aespeaker-server --status [--console]\n\
+           aespeaker-server --elevated-setup\n\
            aespeaker-server --help"
     )
 }
 
 fn main() {
+    suppress_error_dialogs();
+    std::panic::set_hook(Box::new(|info| {
+        log::log_error(&format!("PANIC {info}"));
+        log::flush();
+    }));
+
     let mut tcp_port = TCP_CONTROL_PORT;
     let mut udp_port = UDP_AUDIO_PORT;
     let mut mirror_console = false;
     let mut show_status = false;
     let mut show_help = false;
+    let mut elevated_setup = false;
 
     let mut it = std::env::args().skip(1);
     while let Some(arg) = it.next() {
@@ -528,6 +639,7 @@ fn main() {
             "--help" | "-h" => show_help = true,
             "--status" => show_status = true,
             "--console" => mirror_console = true,
+            "--elevated-setup" => elevated_setup = true,
             "--tcp-port" => {
                 if let Some(p) = it.next().and_then(|s| s.parse::<u16>().ok()) {
                     tcp_port = p;
@@ -539,43 +651,115 @@ fn main() {
                 }
             }
             other => {
-                print_to_console(&format!("Unknown argument: {other}\n{}", help_text()));
+                let _ = log::init(mirror_console);
+                guard::on_clean_exit(2, "bad_arg");
+                if mirror_console {
+                    print_to_console(&format!("Unknown argument: {other}\n{}", help_text()));
+                }
                 std::process::exit(2);
             }
         }
     }
 
     if show_help {
-        print_to_console(&help_text());
+        if mirror_console {
+            print_to_console(&help_text());
+        }
         return;
     }
 
     if show_status {
         let running = is_server_running(tcp_port);
         let body = write_status_file(tcp_port, udp_port, running);
-        if let Ok(text) = serde_json::to_string_pretty(&body) {
-            print_to_console(&text);
+        if mirror_console {
+            if let Ok(text) = serde_json::to_string_pretty(&body) {
+                print_to_console(&text);
+            }
         }
         std::process::exit(if running { 0 } else { 1 });
     }
 
     let log_file = log::init(mirror_console);
+    let exe_path = std::env::current_exe().unwrap_or_default();
+
+    if elevated_setup {
+        let ok = run_elevated_setup_steps(&exe_path);
+        let code = if ok { 0 } else { 3 };
+        guard::on_clean_exit(code, "elevated_setup");
+        std::process::exit(code);
+    }
+
+    guard::on_start(&exe_path);
+
     if !acquire_single_instance() {
         log::log_info("already running, exiting");
+        guard::on_clean_exit(0, "already_running");
         std::process::exit(0);
     }
 
+    if autostart::is_elevated() && !log::setup_path().exists() {
+        let _ = run_elevated_setup_steps(&exe_path);
+    }
+
+    autostart::verify_on_start(&exe_path);
+
     let (apps_buf, mic_buf) = load_config();
     let stop = Arc::new(AtomicBool::new(false));
-    let stop_srv = stop.clone();
-    let server_thread = thread::Builder::new()
-        .name("ae-server".into())
-        .spawn(move || run_control_server(stop_srv, tcp_port, udp_port, apps_buf, mic_buf))
-        .expect("spawn server thread");
+    let server_started = Arc::new(AtomicBool::new(false));
+    let server_holder: Arc<std::sync::Mutex<Option<thread::JoinHandle<()>>>> =
+        Arc::new(std::sync::Mutex::new(None));
 
-    let initial_tip = format!("Æ Speaker · {tcp_port} · 0 clients");
-    tray::run_tray(stop.clone(), log_file, log::status_path(), &initial_tip);
+    if !guard::safe_mode() {
+        let stop_srv = stop.clone();
+        let h = thread::Builder::new()
+            .name("ae-server".into())
+            .spawn(move || run_control_server(stop_srv, tcp_port, udp_port, apps_buf, mic_buf))
+            .expect("spawn server thread");
+        server_started.store(true, Ordering::Relaxed);
+        if let Ok(mut g) = server_holder.lock() {
+            *g = Some(h);
+        }
+    }
+
+    let stop_for_restart = stop.clone();
+    let holder_for_restart = server_holder.clone();
+    let started_for_restart = server_started.clone();
+    let on_restart: Box<dyn Fn() + Send + 'static> = Box::new(move || {
+        if started_for_restart.load(Ordering::Relaxed) {
+            return;
+        }
+        stop_for_restart.store(false, Ordering::Relaxed);
+        let stop_srv = stop_for_restart.clone();
+        let h = thread::Builder::new()
+            .name("ae-server".into())
+            .spawn(move || run_control_server(stop_srv, tcp_port, udp_port, apps_buf, mic_buf))
+            .expect("spawn server thread");
+        started_for_restart.store(true, Ordering::Relaxed);
+        if let Ok(mut g) = holder_for_restart.lock() {
+            *g = Some(h);
+        }
+        update_tray_tooltip(tcp_port);
+    });
+
+    let initial_tip = if guard::safe_mode() {
+        "ÆSpeaker · متوقف بعد أعطال متكررة".to_owned()
+    } else {
+        format!("ÆSpeaker · {tcp_port} · 0 clients")
+    };
+    tray::run_tray(
+        stop.clone(),
+        log_file,
+        log::status_path(),
+        exe_path,
+        &initial_tip,
+        Some(on_restart),
+    );
     stop.store(true, Ordering::Relaxed);
-    let _ = server_thread.join();
+    if let Ok(mut g) = server_holder.lock() {
+        if let Some(h) = g.take() {
+            let _ = h.join();
+        }
+    }
+    guard::on_clean_exit(0, "tray_quit");
     std::process::exit(0);
 }
