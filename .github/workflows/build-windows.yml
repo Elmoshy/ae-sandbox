@@ -1,0 +1,51 @@
+name: Build Windows Server
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: pc
+
+      - name: Run protocol tests
+        working-directory: pc
+        run: cargo test --verbose
+
+      - name: Build release exe
+        working-directory: pc
+        run: cargo build --release --verbose
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $out = "dist/windows"
+          New-Item -ItemType Directory -Force -Path "$out/scripts" | Out-Null
+          Copy-Item "pc/target/release/aespeaker-server.exe" "$out/aespeaker-server.exe"
+          Copy-Item "scripts/*.ps1" "$out/scripts/"
+          Copy-Item "docs/PROTOCOL.md" "$out/PROTOCOL.md"
+          Copy-Item "README.md" "$out/README.md"
+          Compress-Archive -Path "$out/*" -DestinationPath "AESpeaker-v2-Windows.zip" -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AESpeaker-v2-Windows
+          path: AESpeaker-v2-Windows.zip
+          archive: false
