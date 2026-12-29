@@ -189,6 +189,7 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
     }
     if target_vb_cable {
         set_error(None);
+        crate::audio_default::switch_to_vb_cable();
     }
 
     let label = if target_vb_cable { "VB-CABLE mic" } else { "PC speakers" };
@@ -282,6 +283,9 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
 
     let _ = client.stop_stream();
     log::log_info(&format!("audio_in stopped for {label}"));
+    if target_vb_cable {
+        crate::audio_default::restore_default();
+    }
 }
 
 #[cfg(not(windows))]

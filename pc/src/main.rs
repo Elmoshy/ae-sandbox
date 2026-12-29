@@ -1,5 +1,6 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod audio_default;
 mod audio_in;
 mod audio_out;
 mod autostart;
@@ -766,6 +767,7 @@ fn main() {
             let _ = h.join();
         }
     }
+    audio_default::restore_default();
     guard::on_clean_exit(0, "tray_quit");
     std::process::exit(0);
 }
