@@ -1,6 +1,6 @@
-# AE Speaker v2 Protocol
+# ÆSpeaker v2 Protocol
 
-AE Speaker v2 separates control and audio cleanly on the local network (LAN or USB tethering).
+ÆSpeaker v2 separates control and audio cleanly on the local network (LAN or USB tethering).
 The **Windows PC** is always the **server**; the **Android phone** is the **client**.
 
 ## Ports
@@ -46,6 +46,7 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 | `10..12` | 2 | `u16 BE` | Payload length in bytes (`<= 1400` to avoid fragmentation) |
 | `12..` | N | bytes | Interleaved PCM16LE samples |
 
+- Frames larger than `1400` bytes (for example `48000 Hz` stereo at `20 ms`) are split across consecutive UDP packets aligned to `channels * 2`.
 - Because `PC → Phone` uses **WASAPI Loopback** on the normal speaker and `PhoneApps → PC` uses **WASAPI Render** on the normal speaker, **no VB-CABLE is required** for either.
 - Only `PhoneMic → PC` (`stream_id = 3`) uses `CABLE Input` so Discord/Zoom/OBS can record from `CABLE Output`.
 - All three directions can operate independently without conflicting on a single cable.
@@ -56,9 +57,10 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 
 - `{"t":"hello","udpPort":48481,"device":"Galaxy M31"}`
 - `{"t":"ping","ts":123456}`
-- `{"t":"stream_pc_start","sampleRate":48000,"channels":2,"mutePc":true}`
+- `{"t":"stream_pc_start","sampleRate":48000,"channels":2,"mutePc":true,"frameMs":5,"bufferMs":30}`
 - `{"t":"stream_pc_stop"}`
 - `{"t":"set_mute_pc","mute":true}`
+- `{"t":"audio_in_cfg","direction":"apps"|"mic","sampleRate":48000,"channels":2,"frameMs":5,"bufferMs":20}`
 - `{"t":"pc_volume","level":0.65}` (`0.0..=1.0`)
 - `{"t":"pc_mute","muted":true}`
 - `{"t":"media","action":"play_pause"|"next"|"prev"}`
@@ -69,9 +71,12 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 - `{"t":"key_combo","combo":"ctrl+a"|"ctrl+c"|"ctrl+v"|"ctrl+z"|"ctrl+y"|"alt+tab"}`
 - `{"t":"get_status"}`
 
+Server clamps incoming rates (`16000|24000|32000|44100|48000`), channels (`1|2`), `frameMs` (`5..=40`), and `bufferMs` (`10..=100`), and persists PC render buffer settings in `%LOCALAPPDATA%\AESpeaker\config.json`.
+
 ### PC → Phone
 
 - `{"t":"welcome","name":"PC","version":"2.0.0","streamingPc":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":false}`
 - `{"t":"pong","ts":123456}`
-- `{"t":"status","streamingPc":true,"phoneAppsActive":false,"phoneMicActive":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":true}`
-- `{"t":"error","code":"...","message":"..."}`
+- `{"t":"status","streamingPc":true,"phoneAppsActive":false,"phoneMicActive":false,"hasVbCable":true,"defaultOutput":"...","pcVolume":0.7,"pcMuted":false,"mutePcWhileStreaming":true,"applied":{"pc":{"rate":48000,"channels":2,"frameMs":5},"apps":{"rate":48000,"channels":2,"bufferMs":20},"mic":{"rate":16000,"channels":1,"bufferMs":20}}}`
+- `{"t":"key_ok","n":2}`
+- `{"t":"error","code":"key_failed","message":"...","detail":"..."}`
