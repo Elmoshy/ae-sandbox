@@ -144,7 +144,7 @@ class AeBottomBar(
                 item.icon.setColorFilter(color)
                 item.indicator.alpha = if (active) 1f else 0f
                 item.indicator.scaleX = if (active) 1f else 0.4f
-                continue
+                return@forEachIndexed
             }
 
             val fromAlpha = if (active) 0f else 1f

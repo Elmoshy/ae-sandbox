@@ -88,7 +88,7 @@ pub fn install_silent() -> Result<(), String> {
             false,
             CREATE_NO_WINDOW,
             None,
-            installer.parent().and_then(|p| p.to_str()).map(|_| PCWSTR::null()),
+            PCWSTR::null(),
             &si,
             &mut pi,
         );

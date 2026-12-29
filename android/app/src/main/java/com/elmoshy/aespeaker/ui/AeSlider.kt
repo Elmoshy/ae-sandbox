@@ -201,7 +201,7 @@ class AeSlider(
     }
 
     override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
-        if (action == AccessibilityNodeInfo.ACTION_SET_PROGRESS && arguments != null) {
+        if (action == AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_PROGRESS.id && arguments != null) {
             val target = arguments.getFloat(AccessibilityNodeInfo.ACTION_ARGUMENT_PROGRESS_VALUE, value.toFloat())
             value = target.toInt().coerceIn(0, 100)
             onValueChange(value, true)
