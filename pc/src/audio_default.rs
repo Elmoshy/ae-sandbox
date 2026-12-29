@@ -85,39 +85,126 @@ fn default_capture_id() -> Option<String> {
 }
 
 #[cfg(windows)]
-fn set_default_capture(id: &str) -> bool {
+mod policy {
     use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
     use windows::core::{GUID, IUnknown, Interface, PCWSTR};
 
-    const CLSID_POLICY_CONFIG_CLIENT: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
-    type SetDefaultEndpointFn = unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, i32) -> i32;
+    const CLSID_POLICY_CONFIG_CLIENT: GUID =
+        GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
+    const IID_POLICY_CONFIG: GUID = GUID::from_u128(0xf8679f50_850a_41cf_9c72_430f290290c8);
+    const CLSID_POLICY_CONFIG_VISTA_CLIENT: GUID =
+        GUID::from_u128(0x294935ce_f637_4e7c_a41b_ab255460b862);
+    const IID_POLICY_CONFIG_VISTA: GUID = GUID::from_u128(0x568b9108_44bf_40b4_9006_86afe5b5a620);
 
-    let _ = wasapi::initialize_mta();
-    let policy: IUnknown =
-        match unsafe { CoCreateInstance(&CLSID_POLICY_CONFIG_CLIENT, None, CLSCTX_ALL) } {
-            Ok(p) => p,
-            Err(e) => {
-                crate::log::log_error(&format!("audio_default policy config unavailable: {e}"));
-                return false;
-            }
+    type QueryInterfaceFn =
+        unsafe extern "system" fn(*mut core::ffi::c_void, *const GUID, *mut *mut core::ffi::c_void) -> i32;
+    type SetDefaultEndpointFn =
+        unsafe extern "system" fn(*mut core::ffi::c_void, PCWSTR, i32) -> i32;
+
+    unsafe fn query_interface(raw: *mut core::ffi::c_void, iid: &GUID) -> Option<IUnknown> {
+        let vtbl = *(raw as *const *const *const core::ffi::c_void);
+        let query: QueryInterfaceFn = core::mem::transmute(*vtbl);
+        let mut out: *mut core::ffi::c_void = core::ptr::null_mut();
+        let hr = query(raw, iid, &mut out);
+        if hr != 0 || out.is_null() {
+            None
+        } else {
+            Some(IUnknown::from_raw(out))
+        }
+    }
+
+    unsafe fn call_slot(
+        raw: *mut core::ffi::c_void,
+        slot: usize,
+        wide: &[u16],
+        role: i32,
+    ) -> i32 {
+        let vtbl = *(raw as *const *const *const core::ffi::c_void);
+        let set_default: SetDefaultEndpointFn = core::mem::transmute(*vtbl.add(slot));
+        set_default(raw, PCWSTR(wide.as_ptr()), role)
+    }
+
+    fn try_pair(
+        name: &str,
+        clsid: &GUID,
+        iid: &GUID,
+        slot: usize,
+        wide: &[u16],
+    ) -> Result<String, String> {
+        let _ = wasapi::initialize_mta();
+        let base: IUnknown = unsafe { CoCreateInstance(clsid, None, CLSCTX_ALL) }
+            .map_err(|e| format!("{name}: CoCreateInstance failed: {e}"))?;
+        let Some(iface) = (unsafe { query_interface(base.as_raw(), iid) }) else {
+            return Err(format!("{name}: QueryInterface failed"));
         };
-    let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut ok = true;
-    unsafe {
-        let this = policy.as_raw();
-        let vtbl = *(this as *const *const *const core::ffi::c_void);
-        let set_default: SetDefaultEndpointFn = core::mem::transmute(*vtbl.add(13));
+        let mut failed = false;
+        let mut detail = String::new();
         for role in [0i32, 2i32] {
-            let hr = set_default(this, PCWSTR(wide.as_ptr()), role);
-            crate::log::log_info(&format!(
-                "audio_default set default role {role} for {id}: hr=0x{hr:08X}"
-            ));
-            if hr < 0 {
-                ok = false;
+            let hr = unsafe { call_slot(iface.as_raw(), slot, wide, role) };
+            detail.push_str(&format!(" role{role}=0x{hr:08X}"));
+            if hr != 0 {
+                failed = true;
+            }
+        }
+        crate::log::log_info(&format!("audio_default {name} slot{slot}{detail}"));
+        if failed {
+            Err(format!("{name}:{detail}"))
+        } else {
+            Ok(format!("{name} slot{slot}"))
+        }
+    }
+
+    pub fn set_default(id: &str) -> Result<String, String> {
+        let wide: Vec<u16> = id.encode_utf16().chain(std::iter::once(0)).collect();
+        match try_pair(
+            "IPolicyConfig",
+            &CLSID_POLICY_CONFIG_CLIENT,
+            &IID_POLICY_CONFIG,
+            13,
+            &wide,
+        ) {
+            Ok(how) => return Ok(how),
+            Err(e) => crate::log::log_warn(&format!("audio_default attempt failed: {e}")),
+        }
+        match try_pair(
+            "IPolicyConfigVista",
+            &CLSID_POLICY_CONFIG_VISTA_CLIENT,
+            &IID_POLICY_CONFIG_VISTA,
+            12,
+            &wide,
+        ) {
+            Ok(how) => Ok(how),
+            Err(e) => {
+                crate::log::log_warn(&format!("audio_default attempt failed: {e}"));
+                Err(e)
             }
         }
     }
-    ok
+}
+
+#[cfg(windows)]
+fn set_default_capture(id: &str) -> bool {
+    match policy::set_default(id) {
+        Ok(how) => {
+            let now = default_capture_id();
+            if now.as_deref() == Some(id) {
+                crate::log::log_info(&format!(
+                    "audio_default default mic verified as {id} (via {how})"
+                ));
+                true
+            } else {
+                crate::log::log_warn(&format!(
+                    "audio_default {how} reported success but default mic is {:?}",
+                    now
+                ));
+                false
+            }
+        }
+        Err(e) => {
+            crate::log::log_error(&format!("audio_default set default mic failed: {e}"));
+            false
+        }
+    }
 }
 
 #[cfg(windows)]

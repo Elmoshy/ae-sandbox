@@ -188,7 +188,7 @@ fn print_to_console(text: &str) {
 }
 
 #[cfg(windows)]
-fn acquire_single_instance() -> bool {
+fn acquire_single_instance(tcp_port: u16) -> bool {
     use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::w;
@@ -196,7 +196,12 @@ fn acquire_single_instance() -> bool {
         match CreateMutexW(None, true, w!("Global\\AESpeakerV2Server")) {
             Ok(h) => {
                 if GetLastError() == ERROR_ALREADY_EXISTS {
-                    return false;
+                    if is_server_running(tcp_port) {
+                        return false;
+                    }
+                    log::log_warn(
+                        "single-instance mutex present but no server listening, taking over",
+                    );
                 }
                 let _ = MUTEX_HOLDER.set(h.0 as isize);
                 log::log_info("single-instance mutex namespace=Global");
@@ -207,7 +212,12 @@ fn acquire_single_instance() -> bool {
                     match CreateMutexW(None, true, w!("Local\\AESpeakerV2Server")) {
                         Ok(h) => {
                             if GetLastError() == ERROR_ALREADY_EXISTS {
-                                return false;
+                                if is_server_running(tcp_port) {
+                                    return false;
+                                }
+                                log::log_warn(
+                                    "single-instance mutex present but no server listening, taking over",
+                                );
                             }
                             let _ = MUTEX_HOLDER.set(h.0 as isize);
                             log::log_info("single-instance mutex namespace=Local");
@@ -227,7 +237,7 @@ fn acquire_single_instance() -> bool {
 }
 
 #[cfg(not(windows))]
-fn acquire_single_instance() -> bool {
+fn acquire_single_instance(_tcp_port: u16) -> bool {
     true
 }
 
@@ -697,13 +707,12 @@ fn main() {
         std::process::exit(code);
     }
 
-    guard::on_start(&exe_path);
-
-    if !acquire_single_instance() {
+    if !acquire_single_instance(tcp_port) {
         log::log_info("already running, exiting");
-        guard::on_clean_exit(0, "already_running");
         std::process::exit(0);
     }
+
+    guard::on_start(&exe_path);
 
     if autostart::is_elevated() && !log::setup_path().exists() {
         let _ = run_elevated_setup_steps(&exe_path);

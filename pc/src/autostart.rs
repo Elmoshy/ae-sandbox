@@ -425,7 +425,10 @@ pub fn invalidate_cache() {
 
 pub fn register(exe: &Path) -> Result<(), String> {
     if is_temporary_path(exe) {
-        let msg = format!("autostart refused: temporary path {}", exe.to_string_lossy());
+        let msg = format!(
+            "autostart refused: temporary path {} (move aespeaker-server.exe to a permanent folder such as C:\\AESpeaker and start it again)",
+            exe.to_string_lossy()
+        );
         log::log_error(&msg);
         update_status(|s| {
             s.enabled = false;
@@ -462,7 +465,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\r\n\
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\r\n\
     <RestartOnFailure>\r\n\
-      <Interval>PT30S</Interval>\r\n\
+      <Interval>PT1M</Interval>\r\n\
       <Count>999</Count>\r\n\
     </RestartOnFailure>\r\n\
     <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>\r\n\
@@ -510,7 +513,10 @@ pub fn register(exe: &Path) -> Result<(), String> {
             Ok(())
         }
         Ok((code, out)) => {
-            let msg = format!("autostart register failed code={code} {}", out.trim());
+            let msg = format!(
+                "autostart register failed code={code} {} (move aespeaker-server.exe to a permanent folder and run it once as administrator, then enable Start with Windows again)",
+                out.trim()
+            );
             log::log_error(&msg);
             update_status(|s| {
                 s.error = Some(msg.clone());
@@ -671,7 +677,10 @@ pub fn set_enabled(on: bool, exe: &Path) -> Result<(), String> {
         return unregister();
     }
     if is_temporary_path(exe) {
-        let msg = format!("autostart refused: temporary path {}", exe.to_string_lossy());
+        let msg = format!(
+            "autostart refused: temporary path {} (move aespeaker-server.exe to a permanent folder such as C:\\AESpeaker and start it again)",
+            exe.to_string_lossy()
+        );
         log::log_error(&msg);
         update_status(|s| {
             s.temp_path_refused = true;
