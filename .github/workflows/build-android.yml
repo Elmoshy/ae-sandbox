@@ -49,3 +49,13 @@ jobs:
           name: AESpeaker-v2-APK
           path: AESpeaker-v2.apk
           archive: false
+
+      - name: Publish to v2-latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view v2-latest >/dev/null 2>&1; then
+            gh release create v2-latest --title "AESpeaker v2 (latest)" --notes "Latest automated v2 builds." >/dev/null 2>&1 || true
+          fi
+          gh release view v2-latest >/dev/null
+          gh release upload v2-latest AESpeaker-v2.apk --clobber || { sleep 20; gh release upload v2-latest AESpeaker-v2.apk --clobber; }
