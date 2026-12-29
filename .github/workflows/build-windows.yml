@@ -37,9 +37,8 @@ jobs:
         shell: pwsh
         run: |
           $out = "dist/windows"
-          New-Item -ItemType Directory -Force -Path "$out/scripts" | Out-Null
+          New-Item -ItemType Directory -Force -Path "$out" | Out-Null
           Copy-Item "pc/target/release/aespeaker-server.exe" "$out/aespeaker-server.exe"
-          Copy-Item "scripts/*.ps1" "$out/scripts/"
           Copy-Item "docs/PROTOCOL.md" "$out/PROTOCOL.md"
           Copy-Item "README.md" "$out/README.md"
           Compress-Archive -Path "$out/*" -DestinationPath "AESpeaker-v2-Windows.zip" -Force
