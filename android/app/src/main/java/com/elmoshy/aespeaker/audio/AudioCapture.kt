@@ -71,7 +71,7 @@ class AudioCapture(
                     )
                 }
 
-                if (record.state != AudioRecord.STATE_INITIALIZED) {
+                if (record!!.state != AudioRecord.STATE_INITIALIZED) {
                     throw IllegalStateException("AudioRecord failed to initialize")
                 }
 
@@ -84,9 +84,9 @@ class AudioCapture(
                 val packetBuf = ByteArray(Protocol.HEADER_LEN + maxSlice)
                 var seq = 0
 
-                record.startRecording()
+                record!!.startRecording()
                 while (running.get()) {
-                    val read = record.read(rawChunk, 0, rawChunk.size)
+                    val read = record!!.read(rawChunk, 0, rawChunk.size)
                     if (read > 0) {
                         var offset = 0
                         while (offset < read) {
