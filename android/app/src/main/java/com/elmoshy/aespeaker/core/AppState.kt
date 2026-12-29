@@ -50,6 +50,8 @@ object AppState {
     @Volatile var pcExpanded: Boolean = false
     @Volatile var appsExpanded: Boolean = false
     @Volatile var micExpanded: Boolean = false
+    @Volatile var photoFolder: String = "Æ SANDBOX"
+    @Volatile var photoAutoSend: Boolean = false
 
     @Volatile var rttMs: Int = 0
     @Volatile var bufferedMs: Int = 0
@@ -107,6 +109,8 @@ object AppState {
         pcExpanded = sp.getBoolean("pcExpanded", false)
         appsExpanded = sp.getBoolean("appsExpanded", false)
         micExpanded = sp.getBoolean("micExpanded", false)
+        photoFolder = (sp.getString("photoFolder", "Æ SANDBOX") ?: "Æ SANDBOX").ifBlank { "Æ SANDBOX" }
+        photoAutoSend = sp.getBoolean("photoAutoSend", false)
     }
 
     fun savePrefs(ctx: Context) {
@@ -129,6 +133,8 @@ object AppState {
             .putBoolean("pcExpanded", pcExpanded)
             .putBoolean("appsExpanded", appsExpanded)
             .putBoolean("micExpanded", micExpanded)
+            .putString("photoFolder", photoFolder)
+            .putBoolean("photoAutoSend", photoAutoSend)
             .apply()
     }
 }

@@ -124,6 +124,23 @@ pub struct PcmPacket {
 }
 
 #[cfg(windows)]
+fn copy_from_ring(ring: &mut std::collections::VecDeque<u8>, dst: &mut [u8]) -> usize {
+    let take = dst.len().min(ring.len());
+    if take == 0 {
+        return 0;
+    }
+    let (s1, s2) = ring.as_slices();
+    let n1 = take.min(s1.len());
+    dst[..n1].copy_from_slice(&s1[..n1]);
+    if n1 < take {
+        let rem = take - n1;
+        dst[n1..take].copy_from_slice(&s2[..rem]);
+    }
+    ring.drain(0..take);
+    take
+}
+
+#[cfg(windows)]
 fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, stop: Arc<AtomicBool>) {
     use std::collections::VecDeque;
     use wasapi::{BufferFlags, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
@@ -198,14 +215,21 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
         endpoint_name(&device)
     ));
 
-    let mut src_samples: Vec<f32> = Vec::with_capacity(8192);
+    let mut src_samples: Vec<f32> = Vec::with_capacity(16384);
     let mut pos: f64 = 0.0;
     let mut src_rate: f64 = 48000.0;
     let mut src_ch: usize = 2;
-    let mut ring: VecDeque<u8> = VecDeque::with_capacity(out_rate as usize * 8 / 4);
+    let mut ring: VecDeque<u8> = VecDeque::with_capacity(out_rate as usize * 8 / 2);
     let max_ring_ms = buf_ms.max(40) * 3;
     let max_ring_bytes: usize = ((out_rate as usize) * 8 * (max_ring_ms as usize)) / 1000;
-    let mut scratch: Vec<u8> = Vec::with_capacity(8192);
+    let prebuffer_ms = buf_ms.clamp(15, 60) as usize;
+    let prebuffer_bytes: usize = ((out_rate as usize) * 8 * prebuffer_ms) / 1000;
+    let silence_chunk_bytes: usize = ((out_rate as usize) * 8 * 5) / 1000;
+    let mut scratch: Vec<u8> = Vec::with_capacity(16384);
+    let mut buffering = true;
+    let mut underruns: u64 = 0;
+    let mut overflows: u64 = 0;
+    let mut last_stat = Instant::now();
 
     while !stop.load(Ordering::Relaxed) {
         while let Ok(pkt) = rx.try_recv() {
@@ -217,6 +241,7 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
                 src_samples.clear();
                 pos = 0.0;
                 ring.clear();
+                buffering = true;
                 log::log_info(&format!(
                     "audio_in {label} stream format: {} Hz, {ch} ch",
                     pkt.rate
@@ -253,32 +278,57 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
             pos += step;
         }
         let consumed = (pos.floor() as usize).min(frames);
-        if consumed > 0 {
-            src_samples.drain(0..consumed * src_ch);
-            pos -= consumed as f64;
+        if consumed >= 128 || consumed == frames {
+            if consumed > 0 {
+                src_samples.drain(0..consumed * src_ch);
+                pos -= consumed as f64;
+            }
         }
 
         if ring.len() > max_ring_bytes {
             let drop_bytes = ((ring.len() - max_ring_bytes) / 8) * 8;
             ring.drain(0..drop_bytes);
+            overflows += 1;
         }
 
         let avail = client.get_available_space_in_frames().unwrap_or(0) as usize;
         if avail == 0 {
-            thread::sleep(Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(1));
             continue;
         }
         let needed = avail * 8;
-        scratch.resize(needed, 0);
-        let take = needed.min(ring.len());
-        for (i, b) in ring.drain(0..take).enumerate() {
-            scratch[i] = b;
+        if buffering {
+            if ring.len() < prebuffer_bytes {
+                let z = needed.min(silence_chunk_bytes);
+                scratch.resize(z, 0);
+                scratch.fill(0);
+                let _ = render.write_to_device(&scratch, Some(BufferFlags::none()));
+                thread::sleep(Duration::from_millis(2));
+                continue;
+            }
+            buffering = false;
         }
+        scratch.resize(needed, 0);
+        let take = copy_from_ring(&mut ring, &mut scratch[..needed]);
         if take < needed {
             scratch[take..].fill(0);
+            if ring.is_empty() {
+                buffering = true;
+                underruns += 1;
+            }
         }
         let _ = render.write_to_device(&scratch, Some(BufferFlags::none()));
-        thread::sleep(Duration::from_millis(2));
+
+        if (underruns > 0 || overflows > 0) && last_stat.elapsed() >= Duration::from_secs(10) {
+            log::log_info(&format!(
+                "audio_in {label} stats: underruns={underruns} overflows={overflows} ring_bytes={}",
+                ring.len()
+            ));
+            underruns = 0;
+            overflows = 0;
+            last_stat = Instant::now();
+        }
+        thread::sleep(Duration::from_millis(1));
     }
 
     let _ = client.stop_stream();
@@ -321,11 +371,11 @@ impl AudioInState {
     }
     pub fn apps_active(&self) -> bool {
         let last = self.last_apps_ms.load(Ordering::Relaxed);
-        last > 0 && now_ms().saturating_sub(last) < 1500
+        last > 0 && now_ms().saturating_sub(last) < 5000
     }
     pub fn mic_active(&self) -> bool {
         let last = self.last_mic_ms.load(Ordering::Relaxed);
-        last > 0 && now_ms().saturating_sub(last) < 1500
+        last > 0 && now_ms().saturating_sub(last) < 5000
     }
 }
 
@@ -338,7 +388,7 @@ struct SinkWorker {
 
 impl SinkWorker {
     fn start(target_vb_cable: bool, buffer_ms: u32, name: &str) -> Self {
-        let (tx, rx) = bounded::<PcmPacket>(64);
+        let (tx, rx) = bounded::<PcmPacket>(128);
         let stop = Arc::new(AtomicBool::new(false));
         let s = stop.clone();
         let join = thread::Builder::new()

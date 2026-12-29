@@ -1,4 +1,4 @@
-# ÆSpeaker v2
+# Æ SANDBOX
 
 A clean, modular rewrite inspired by **Audio Share**'s calm architecture, extended with the exact extras you wanted:
 
@@ -9,6 +9,8 @@ A clean, modular rewrite inspired by **Audio Share**'s calm architecture, extend
 - **PC Control tab:** Windows master volume slider with percentage in the header, mute, media keys (`Prev` / `Play-Pause` / `Next`), `Lock`, `Screen Off`, and `Sleep`.
 - **Live Keyboard tab:** Character-by-character typing (Arabic & English) and instant Backspace via common-prefix diffing over low-latency TCP (`48480`) with auto-reconnect, acks, and shortcut strip. Windows UIPI blocks injected input into elevated (Run as administrator) windows unless `aespeaker-server.exe` is also run elevated.
 - **Self-installing Windows tray server (no scripts):** Windowless GUI subsystem build with a single-instance mutex (`Global\` with `Local\` fallback), self-verifying Task Scheduler registration (`AESpeakerV2Server`), crash guard (5 crashes in 10 min → safe mode in tray), silent VB-CABLE install helper (when `VBCABLE_Setup_x64.exe` is placed beside the exe), system tray menu (`Start with Windows`, `Install VB-CABLE`, log path, `Open log`, `Status`, `Restart` in safe mode, `Quit`), and rotated logs at `%LOCALAPPDATA%\AESpeaker\server.log` (1 MB rotation).
+- **Live Camera tab (TCP `48483`):** Capture a photo directly on the phone, preview it, and send it straight into `%USERPROFILE%\Pictures\Æ SANDBOX\` (customizable subfolder, auto-created if missing) with an optional auto-send toggle and Windows tray confirmation balloon.
+- **Phone Apps → PC stutter fix:** Pre-buffer gate before draining to WASAPI, larger packet channel queue, raised `AudioRecord` thread priority (`THREAD_PRIORITY_AUDIO`), and a longer active-stream timeout.
 - **Notification controls:** Pause/resume, full disconnect, and laptop mute toggle directly from the lock screen notification.
 
 ## Structure
@@ -24,7 +26,8 @@ A clean, modular rewrite inspired by **Audio Share**'s calm architecture, extend
   - `src/guard.rs` — Crash guard (`run.json`, `guard.json`, safe mode, `EXIT` logs)
   - `src/vbcable.rs` — Silent VB-CABLE installer wrapper
   - `src/log.rs` — Rotated file logger + `%LOCALAPPDATA%\AESpeaker\` paths
-  - `src/tray.rs` — Raw Win32 `Shell_NotifyIconW` system tray icon and balloons
+  - `src/photo.rs` — TCP `48483` photo receiver saving atomically to `%USERPROFILE%\Pictures\<folder>\`
+  - `src/tray.rs` — Raw Win32 `Shell_NotifyIconW` system tray icon, `Open Pictures`, and balloons
   - `src/main.rs` — Single-instance windowless entrypoint, `--elevated-setup`, `--status`, TCP `48480` NDJSON server
 - `android/` — Zero-dependency pure Android SDK + Kotlin app (AMOLED dark/lime, `AeBottomBar`, `AeSettingRow`, `AeSlider`, `AeSwitch`)
 - `docs/PROTOCOL.md` — Full wire protocol reference

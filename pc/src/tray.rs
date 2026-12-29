@@ -1,4 +1,4 @@
-use crate::{audio_in, autostart, guard, log, vbcable};
+use crate::{audio_in, autostart, guard, log, photo, vbcable};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -12,7 +12,7 @@ use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 #[cfg(windows)]
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
+    NIF_ICON, NIF_INFO, NIF_MESSAGE, NIF_TIP, NIIF_INFO, NIIF_WARNING, NIM_ADD, NIM_DELETE, NIM_MODIFY,
     NOTIFYICONDATAW, ShellExecuteW, Shell_NotifyIconW,
 };
 #[cfg(windows)]
@@ -42,6 +42,8 @@ const MENU_INSTALL_VB: u32 = 1005;
 const MENU_LOG_PATH: u32 = 1006;
 #[cfg(windows)]
 const MENU_RESTART: u32 = 1007;
+#[cfg(windows)]
+const MENU_OPEN_PICTURES: u32 = 1008;
 
 #[cfg(windows)]
 struct TrayState {
@@ -108,6 +110,28 @@ pub fn update_tooltip(text: &str) {
 }
 
 #[cfg(windows)]
+pub fn show_balloon(title: &str, message: &str) {
+    let Some(state_lock) = TRAY_STATE.get() else {
+        return;
+    };
+    let hwnd = state_lock.lock().map(|s| s.hwnd).unwrap_or(0);
+    if hwnd == 0 {
+        return;
+    }
+    let mut nid = NOTIFYICONDATAW::default();
+    nid.cbSize = std::mem::size_of::<NOTIFYICONDATAW>() as u32;
+    nid.hWnd = HWND(hwnd as *mut _);
+    nid.uID = 1;
+    nid.uFlags = NIF_INFO;
+    nid.dwInfoFlags = NIIF_INFO;
+    copy_wide(&mut nid.szInfoTitle, title);
+    copy_wide(&mut nid.szInfo, message);
+    unsafe {
+        let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
+    }
+}
+
+#[cfg(windows)]
 pub fn show_balloon_once(key: &str, message: &str) {
     let Some(state_lock) = TRAY_STATE.get() else {
         return;
@@ -127,7 +151,7 @@ pub fn show_balloon_once(key: &str, message: &str) {
     nid.uID = 1;
     nid.uFlags = NIF_INFO;
     nid.dwInfoFlags = NIIF_WARNING;
-    copy_wide(&mut nid.szInfoTitle, "ÆSpeaker");
+    copy_wide(&mut nid.szInfoTitle, "Æ SANDBOX");
     copy_wide(&mut nid.szInfo, message);
     unsafe {
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
@@ -170,6 +194,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let _ = AppendMenuW(menu, MF_SEPARATOR, 0, None);
                 let log_wide = to_wide_null(&log_str);
                 let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, MENU_LOG_PATH as usize, PCWSTR(log_wide.as_ptr()));
+                let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_PICTURES as usize, w!("Open Pictures"));
                 let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_LOG as usize, w!("Open log"));
                 let _ = AppendMenuW(menu, MF_STRING, MENU_STATUS as usize, w!("Status"));
 
@@ -251,6 +276,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                             open_path(&st.status_path);
                         }
                     }
+                    MENU_OPEN_PICTURES => {
+                        let dir = photo::pictures_dir(&photo::last_folder());
+                        let _ = std::fs::create_dir_all(&dir);
+                        open_path(&dir);
+                    }
                     MENU_OPEN_LOG => {
                         if let Some(st) = TRAY_STATE.get().and_then(|l| l.lock().ok()) {
                             open_path(&st.log_path);
@@ -316,7 +346,7 @@ pub fn run_tray(
         let Ok(hwnd) = CreateWindowExW(
             WINDOW_EX_STYLE(0),
             w!("AESpeakerTray"),
-            w!("ÆSpeaker"),
+            w!("Æ SANDBOX"),
             WS_OVERLAPPED,
             0,
             0,
@@ -377,6 +407,9 @@ pub fn run_tray(
 
 #[cfg(not(windows))]
 pub fn update_tooltip(_text: &str) {}
+
+#[cfg(not(windows))]
+pub fn show_balloon(_title: &str, _message: &str) {}
 
 #[cfg(not(windows))]
 pub fn show_balloon_once(_key: &str, _message: &str) {}

@@ -1,4 +1,4 @@
-# ÆSpeaker v2 Protocol
+# Æ SANDBOX Protocol
 
 ÆSpeaker v2 separates control and audio cleanly on the local network (LAN or USB tethering).
 The **Windows PC** is always the **server**; the **Android phone** is the **client**.
@@ -8,6 +8,7 @@ The **Windows PC** is always the **server**; the **Android phone** is the **clie
 - **TCP `48480`** — Control channel, PC volume/media/power commands, and real-time keyboard input (NDJSON, one UTF-8 JSON object per line `\n`).
 - **UDP `48481`** — Raw low-latency PCM16LE audio in both directions.
 - **UDP `48482`** — Auto-discovery broadcast responder.
+- **TCP `48483`** — Direct photo transfer from phone camera to `%USERPROFILE%\Pictures\<folder>\`.
 
 ## Discovery (UDP `48482`)
 
@@ -83,3 +84,18 @@ Future optional addition (not implemented in this round): `stream_pc_pause` / `s
   - `audioInError` is `"vbcable_missing"` when the phone mic capture is configured while VB-CABLE (`CABLE Input`) is not installed on the PC, so the phone can tell the user to install it; it is `null` once a VB-CABLE mic render stream starts successfully.
 - `{"t":"key_ok","n":2}`
 - `{"t":"error","code":"key_failed","message":"...","detail":"..."}`
+
+## Photo Transfer (TCP `48483`)
+
+1. Phone connects to PC TCP port `48483` and writes a single UTF-8 JSON header line terminated by `\n`:
+
+```json
+{"folder":"Æ SANDBOX","filename":"SANDBOX_20261229_120000.jpg","size":123456}
+```
+
+2. Immediately after the newline, the phone streams the exact `size` raw bytes (capped at `50 MB`).
+3. PC sanitizes `folder` (defaults to `Æ SANDBOX`) and `filename`, creates `%USERPROFILE%\Pictures\<folder>\` if missing, writes atomically via a `.part` file, avoids overwriting existing files, shows a Windows tray balloon, and replies with one JSON line:
+
+```json
+{"ok":true,"path":"C:\\Users\\...\\Pictures\\Æ SANDBOX\\SANDBOX_20261229_120000.jpg","filename":"SANDBOX_20261229_120000.jpg","bytes":123456}
+```

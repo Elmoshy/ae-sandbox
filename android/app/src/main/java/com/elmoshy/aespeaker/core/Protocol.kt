@@ -5,6 +5,7 @@ object Protocol {
     const val TCP_CONTROL_PORT = 48480
     const val UDP_AUDIO_PORT = 48481
     const val UDP_DISCOVERY_PORT = 48482
+    const val TCP_PHOTO_PORT = 48483
     const val DISCOVER_MAGIC = "AESPEAKER_DISCOVER_V2"
 
     const val STREAM_PC_TO_PHONE: Byte = 1

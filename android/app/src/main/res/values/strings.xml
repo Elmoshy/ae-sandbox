@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">ÆSpeaker</string>
-    <string name="notif_channel">Relay server</string>
-    <string name="notif_channel_desc">Shows the local server address while ÆSpeaker is running</string>
+    <string name="app_name">Æ SANDBOX</string>
+    <string name="notif_channel">Æ SANDBOX</string>
+    <string name="notif_channel_desc">Shows connection status while Æ SANDBOX is running</string>
 </resources>

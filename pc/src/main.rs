@@ -9,13 +9,14 @@ mod discovery;
 mod guard;
 mod keyboard;
 mod log;
+mod photo;
 mod protocol;
 mod tray;
 mod vbcable;
 
 use audio_in::AudioInState;
 use audio_out::PcStreamHandle;
-use protocol::{APP_VERSION, TCP_CONTROL_PORT, UDP_AUDIO_PORT};
+use protocol::{APP_VERSION, TCP_CONTROL_PORT, TCP_PHOTO_PORT, UDP_AUDIO_PORT};
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -33,7 +34,7 @@ static MUTEX_HOLDER: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
 
 fn update_tray_tooltip(tcp_port: u16) {
     if guard::safe_mode() {
-        tray::update_tooltip("ÆSpeaker · متوقف بعد أعطال متكررة");
+        tray::update_tooltip("Æ SANDBOX · متوقف بعد أعطال متكررة");
         return;
     }
     let clients = ACTIVE_CLIENTS.load(Ordering::Relaxed);
@@ -48,9 +49,9 @@ fn update_tray_tooltip(tcp_port: u16) {
         format!("{clients} clients")
     };
     let tip = if stream_info.is_empty() {
-        format!("ÆSpeaker · {tcp_port} · {label}")
+        format!("Æ SANDBOX · {tcp_port} · {label}")
     } else {
-        format!("ÆSpeaker · {tcp_port} · {label} · {stream_info}")
+        format!("Æ SANDBOX · {tcp_port} · {label} · {stream_info}")
     };
     tray::update_tooltip(&tip);
 }
@@ -601,6 +602,7 @@ fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_
     let audio_in_state = Arc::new(AudioInState::new(apps_buf, mic_buf));
     let _discover = discovery::spawn_discovery_responder(stop.clone(), tcp_port, udp_port);
     let _udp_in = audio_in::spawn_udp_receiver(stop.clone(), udp_port, audio_in_state.clone());
+    let _photo = photo::spawn_photo_server(stop.clone(), TCP_PHOTO_PORT);
 
     let listener = match TcpListener::bind(("0.0.0.0", tcp_port)) {
         Ok(l) => l,
@@ -644,7 +646,7 @@ fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_
 
 fn help_text() -> String {
     format!(
-        "ÆSpeaker v{APP_VERSION} Server\n\
+        "Æ SANDBOX v{APP_VERSION} Server\n\
          Usage:\n\
            aespeaker-server [--tcp-port 48480] [--udp-port 48481] [--console]\n\
            aespeaker-server --status [--console]\n\
@@ -779,9 +781,9 @@ fn main() {
     });
 
     let initial_tip = if guard::safe_mode() {
-        "ÆSpeaker · متوقف بعد أعطال متكررة".to_owned()
+        "Æ SANDBOX · متوقف بعد أعطال متكررة".to_owned()
     } else {
-        format!("ÆSpeaker · {tcp_port} · 0 clients")
+        format!("Æ SANDBOX · {tcp_port} · 0 clients")
     };
     tray::run_tray(
         stop.clone(),

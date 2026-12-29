@@ -4,6 +4,7 @@ pub const PROTO_VERSION: u8 = 2;
 pub const TCP_CONTROL_PORT: u16 = 48480;
 pub const UDP_AUDIO_PORT: u16 = 48481;
 pub const UDP_DISCOVERY_PORT: u16 = 48482;
+pub const TCP_PHOTO_PORT: u16 = 48483;
 
 pub const DISCOVER_MAGIC: &[u8] = b"AESPEAKER_DISCOVER_V2";
 

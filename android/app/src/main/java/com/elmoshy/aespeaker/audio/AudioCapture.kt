@@ -8,6 +8,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.os.Build
+import android.os.Process
 import com.elmoshy.aespeaker.core.Protocol
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -37,6 +38,7 @@ class AudioCapture(
             var record: AudioRecord? = null
             var socket: DatagramSocket? = null
             var err: String? = null
+            try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (_: Throwable) {}
             try {
                 val mask = if (channels == 1) AudioFormat.CHANNEL_IN_MONO else AudioFormat.CHANNEL_IN_STEREO
                 val minBuf = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
