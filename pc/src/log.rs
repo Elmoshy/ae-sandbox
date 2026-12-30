@@ -17,6 +17,47 @@ struct Logger {
 }
 
 static LOGGER: OnceLock<Logger> = OnceLock::new();
+static NOTIFY: OnceLock<Mutex<Option<fn()>>> = OnceLock::new();
+
+pub fn set_notify(f: Option<fn()>) {
+    if let Ok(mut g) = NOTIFY.get_or_init(|| Mutex::new(None)).lock() {
+        *g = f;
+    }
+}
+
+fn notify() {
+    let cb = NOTIFY
+        .get()
+        .and_then(|m| m.lock().ok().and_then(|g| *g));
+    if let Some(f) = cb {
+        f();
+    }
+}
+
+fn stamp() -> String {
+    #[cfg(windows)]
+    {
+        let st = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            st.wHour, st.wMinute, st.wSecond, st.wMilliseconds
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let d = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let secs = d.as_secs() % 86_400;
+        format!(
+            "{:02}:{:02}:{:02}.{:03}",
+            secs / 3600,
+            (secs % 3600) / 60,
+            secs % 60,
+            d.subsec_millis()
+        )
+    }
+}
 
 pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("LOCALAPPDATA")
@@ -96,7 +137,7 @@ fn rotate(slot: &mut Option<File>, size: &AtomicU64) {
 }
 
 pub fn log_line(level: &str, msg: &str) {
-    let line = format!("{} {} {}\n", timestamp_iso(), level, msg);
+    let line = format!("{} {:<5} {}\n", stamp(), level, msg);
     if let Some(logger) = LOGGER.get() {
         if level == "ERROR" {
             if let Ok(mut e) = logger.last_error.lock() {
@@ -117,6 +158,7 @@ pub fn log_line(level: &str, msg: &str) {
                 rotate(&mut guard, &logger.size);
             }
         }
+        notify();
     }
 }
 
@@ -136,6 +178,7 @@ pub fn clear() {
             logger.size.store(0, Ordering::Relaxed);
         }
         log_line("INFO", "log cleared by user");
+        notify();
     }
 }
 
