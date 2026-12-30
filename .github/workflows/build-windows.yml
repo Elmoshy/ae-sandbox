@@ -38,7 +38,7 @@ jobs:
         run: |
           $out = "dist/windows"
           New-Item -ItemType Directory -Force -Path "$out" | Out-Null
-          Copy-Item "pc/target/release/aespeaker-server.exe" "$out/aespeaker-server.exe"
+          Copy-Item "pc/target/release/aespeaker-server.exe" "$out/Æ SANDBOX.exe"
           Copy-Item "docs/PROTOCOL.md" "$out/PROTOCOL.md"
           Copy-Item "README.md" "$out/README.md"
           Compress-Archive -Path "$out/*" -DestinationPath "AESpeaker-v2-Windows.zip" -Force
@@ -47,6 +47,19 @@ jobs:
         with:
           name: AESpeaker-v2-Windows
           path: AESpeaker-v2-Windows.zip
+          archive: false
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "installer\ae-sandbox.iss"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AE-SANDBOX-Setup
+          path: dist/Æ-SANDBOX-Setup.exe
           archive: false
 
       - name: Publish to v2-latest release
@@ -65,5 +78,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) {
             Start-Sleep -Seconds 20
             gh release upload v2-latest AESpeaker-v2-Windows.zip --clobber
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          gh release upload v2-latest "dist/Æ-SANDBOX-Setup.exe" --clobber
+          if ($LASTEXITCODE -ne 0) {
+            Start-Sleep -Seconds 20
+            gh release upload v2-latest "dist/Æ-SANDBOX-Setup.exe" --clobber
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
