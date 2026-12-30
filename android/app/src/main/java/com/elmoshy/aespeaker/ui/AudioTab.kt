@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.content.Context
 import android.text.SpannableString
 import android.text.Spanned
@@ -57,15 +59,15 @@ class AudioTab(
         }
 
         val connCard = Ui.card(ctx)
-        statusText = Ui.label(ctx, "غير متصل", 15f, Ui.TEXT, bold = true)
-        statsText = Ui.label(ctx, "اضغط بحث أو اكتب IP الكمبيوتر", 12f, Ui.MUTED)
+        statusText = Ui.label(ctx, Lang.t("غير متصل"), 15f, Ui.TEXT, bold = true)
+        statsText = Ui.label(ctx, Lang.t("اضغط بحث أو اكتب IP الكمبيوتر"), 12f, Ui.MUTED)
         connCard.addView(statusText)
         connCard.addView(Ui.spacer(ctx, 4))
         connCard.addView(statsText)
         connCard.addView(Ui.spacer(ctx, 10))
 
         ipInput = EditText(ctx).apply {
-            hint = "مثال: 192.168.1.3"
+            hint = Lang.t("مثال: 192.168.1.3")
             setText(AppState.pcHost)
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
@@ -81,7 +83,7 @@ class AudioTab(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        connectBtn = Ui.button(ctx, "اتصال", primary = true) {
+        connectBtn = Ui.button(ctx, Lang.t("اتصال"), primary = true) {
             val svc = StreamService.instance ?: return@button
             if (AppState.connected) svc.disconnect()
             else svc.connectTo(ipInput.text.toString())
@@ -90,15 +92,15 @@ class AudioTab(
                 marginEnd = Ui.dp(ctx, 8)
             }
         }
-        val scanBtn = Ui.button(ctx, "بحث تلقائي") {
-            AppState.showNotice("جاري البحث عن الكمبيوتر في الشبكة...")
+        val scanBtn = Ui.button(ctx, Lang.t("بحث تلقائي")) {
+            AppState.showNotice(Lang.t("جاري البحث عن الكمبيوتر في الشبكة..."))
             thread(name = "ae-scan", isDaemon = true) {
                 val found = DiscoveryClient.scan(1000)
                 AppState.discovered = found
                 if (found.isEmpty()) {
-                    AppState.showNotice("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب")
+                    AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
                 } else {
-                    AppState.showNotice("تم العثور على ${found.size} جهاز")
+                    AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
                 }
             }
         }.apply {
@@ -113,18 +115,18 @@ class AudioTab(
         body.addView(connCard)
 
         val pcOutCard = Ui.card(ctx)
-        pcOutCard.addView(Ui.label(ctx, "صوت الكمبيوتر → الموبايل", 15f, Ui.TEXT, bold = true))
-        pcOutCard.addView(Ui.label(ctx, "بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE", 12f, Ui.MUTED))
+        pcOutCard.addView(Ui.label(ctx, Lang.t("صوت الكمبيوتر → الموبايل"), 15f, Ui.TEXT, bold = true))
+        pcOutCard.addView(Ui.label(ctx, Lang.t("بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE"), 12f, Ui.MUTED))
         pcOutCard.addView(Ui.spacer(ctx, 10))
 
-        pcStreamBtn = Ui.button(ctx, "تشغيل صوت اللاب على الموبايل", primary = true) {
+        pcStreamBtn = Ui.button(ctx, Lang.t("تشغيل صوت اللاب على الموبايل"), primary = true) {
             val svc = StreamService.instance ?: return@button
             if (AppState.streamingPc) svc.stopPcStream() else svc.startPcStream()
         }
         pcOutCard.addView(pcStreamBtn)
         pcOutCard.addView(Ui.spacer(ctx, 6))
 
-        mutePcSwitch = AeSwitch(ctx, "كتم سماعة اللاب أثناء البث", AppState.mutePcWhileStreaming) { checked ->
+        mutePcSwitch = AeSwitch(ctx, Lang.t("كتم سماعة اللاب أثناء البث"), AppState.mutePcWhileStreaming) { checked ->
             StreamService.instance?.setMutePcWhileStreaming(checked)
         }
         pcOutCard.addView(mutePcSwitch)
@@ -140,7 +142,7 @@ class AudioTab(
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        gainHeader.addView(Ui.label(ctx, "صوت التطبيق على الموبايل", 12f, Ui.MUTED).apply {
+        gainHeader.addView(Ui.label(ctx, Lang.t("صوت التطبيق على الموبايل"), 12f, Ui.MUTED).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
         gainValue = Ui.label(ctx, "", 22f, Ui.TEXT, bold = true).apply {
@@ -165,7 +167,7 @@ class AudioTab(
         updateGainValue(initialGainPct)
         pcOutCard.addView(gainSlider)
 
-        pcSettingsRow = AeSettingRow(ctx, "إعدادات البث", AppState.pcExpanded) { open ->
+        pcSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات البث"), AppState.pcExpanded) { open ->
             AppState.pcExpanded = open
             AppState.savePrefs(ctx)
         }
@@ -173,34 +175,34 @@ class AudioTab(
         body.addView(pcOutCard)
 
         val phoneInCard = Ui.card(ctx)
-        phoneInCard.addView(Ui.label(ctx, "صوت الموبايل → الكمبيوتر", 15f, Ui.TEXT, bold = true))
-        phoneInCard.addView(Ui.label(ctx, "صوت التطبيقات يذهب لسماعة اللاب مباشرة بدون كابل افتراضي", 12f, Ui.MUTED))
+        phoneInCard.addView(Ui.label(ctx, Lang.t("صوت الموبايل → الكمبيوتر"), 15f, Ui.TEXT, bold = true))
+        phoneInCard.addView(Ui.label(ctx, Lang.t("صوت التطبيقات يذهب لسماعة اللاب مباشرة بدون كابل افتراضي"), 12f, Ui.MUTED))
         phoneInCard.addView(Ui.spacer(ctx, 10))
 
-        appsBtn = Ui.button(ctx, "مشاركة صوت التطبيقات للكمبيوتر") {
+        appsBtn = Ui.button(ctx, Lang.t("مشاركة صوت التطبيقات للكمبيوتر")) {
             val svc = StreamService.instance ?: return@button
             if (AppState.phoneAppsActive) svc.stopAppsCapture() else onRequestAppsCapture()
         }
         phoneInCard.addView(appsBtn)
-        appsSettingsRow = AeSettingRow(ctx, "إعدادات التطبيقات", AppState.appsExpanded) { open ->
+        appsSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات التطبيقات"), AppState.appsExpanded) { open ->
             AppState.appsExpanded = open
             AppState.savePrefs(ctx)
         }
         phoneInCard.addView(appsSettingsRow)
 
         phoneInCard.addView(Ui.spacer(ctx, 12))
-        micBtn = Ui.button(ctx, "تشغيل مايك الموبايل (VB-CABLE)") {
+        micBtn = Ui.button(ctx, Lang.t("تشغيل مايك الموبايل (VB-CABLE)")) {
             val svc = StreamService.instance ?: return@button
             if (AppState.phoneMicActive) svc.stopMicCapture() else onRequestMicPermission()
         }
         phoneInCard.addView(micBtn)
-        micSettingsRow = AeSettingRow(ctx, "إعدادات المايك", AppState.micExpanded) { open ->
+        micSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات المايك"), AppState.micExpanded) { open ->
             AppState.micExpanded = open
             AppState.savePrefs(ctx)
         }
         phoneInCard.addView(micSettingsRow)
         phoneInCard.addView(Ui.spacer(ctx, 6))
-        vbHint = Ui.label(ctx, "حالة VB-CABLE للمايك: غير معروفة", 11f, Ui.MUTED)
+        vbHint = Ui.label(ctx, Lang.t("حالة VB-CABLE للمايك: غير معروفة"), 11f, Ui.MUTED)
         phoneInCard.addView(vbHint)
         body.addView(phoneInCard)
 
@@ -383,26 +385,26 @@ class AudioTab(
     fun render() {
         when {
             AppState.connected -> {
-                statusText.text = "متصل بـ ${AppState.pcName.ifBlank { AppState.pcHost }}"
+                statusText.text = Lang.t("متصل بـ") + " ${AppState.pcName.ifBlank { AppState.pcHost }}"
                 statusText.setTextColor(Ui.LIME)
-                statsText.text = "Ping: ${AppState.rttMs}ms | Buffer: ${AppState.bufferedMs}ms | المخرج: سماعات اللاب"
-                connectBtn.text = "قطع الاتصال"
+                statsText.text = "Ping: ${AppState.rttMs}ms | Buffer: ${AppState.bufferedMs}ms | " + Lang.t("المخرج: سماعات اللاب")
+                connectBtn.text = Lang.t("قطع الاتصال")
                 connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
                 connectBtn.setTextColor(Ui.DANGER)
             }
             AppState.reconnecting -> {
-                statusText.text = "جاري إعادة الاتصال..."
+                statusText.text = Lang.t("جاري إعادة الاتصال...")
                 statusText.setTextColor(Ui.MUTED)
-                statsText.text = "محاولة الاتصال بـ ${AppState.pcHost}"
-                connectBtn.text = "إلغاء"
+                statsText.text = Lang.t("محاولة الاتصال بـ") + " ${AppState.pcHost}"
+                connectBtn.text = Lang.t("إلغاء")
                 connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
                 connectBtn.setTextColor(Ui.DANGER)
             }
             else -> {
-                statusText.text = "غير متصل"
+                statusText.text = Lang.t("غير متصل")
                 statusText.setTextColor(Ui.TEXT)
-                statsText.text = "اضغط بحث تلقائي أو اكتب IP الكمبيوتر"
-                connectBtn.text = "اتصال"
+                statsText.text = Lang.t("اضغط بحث تلقائي أو اكتب IP الكمبيوتر")
+                connectBtn.text = Lang.t("اتصال")
                 connectBtn.background = Ui.rounded(Ui.LIME, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
                 connectBtn.setTextColor(android.graphics.Color.BLACK)
             }
@@ -412,7 +414,7 @@ class AudioTab(
             ipInput.setText(AppState.pcHost)
         }
 
-        pcStreamBtn.text = if (AppState.streamingPc) "إيقاف بث صوت اللاب" else "تشغيل صوت اللاب على الموبايل"
+        pcStreamBtn.text = if (AppState.streamingPc) Lang.t("إيقاف بث صوت اللاب") else Lang.t("تشغيل صوت اللاب على الموبايل")
         pcStreamBtn.background = if (AppState.streamingPc) {
             Ui.rounded(android.graphics.Color.parseColor("#301414"), android.graphics.Color.parseColor("#5C2323"), Ui.RADIUS_CONTROL, ctx)
         } else {
@@ -425,9 +427,9 @@ class AudioTab(
             mutePcSwitch.checked = muteOn
         }
 
-        appsBtn.text = if (AppState.phoneAppsActive) "إيقاف مشاركة صوت التطبيقات" else "مشاركة صوت التطبيقات للكمبيوتر"
-        micBtn.text = if (AppState.phoneMicActive) "إيقاف مايك الموبايل" else "تشغيل مايك الموبايل (VB-CABLE)"
-        vbHint.text = if (AppState.hasVbCable) "VB-CABLE مثبت (المايك يعمل منفصلا عن السماعة)" else "VB-CABLE غير مثبت (صوت التطبيقات واللاب يعملان بدونه)"
+        appsBtn.text = if (AppState.phoneAppsActive) Lang.t("إيقاف مشاركة صوت التطبيقات") else Lang.t("مشاركة صوت التطبيقات للكمبيوتر")
+        micBtn.text = if (AppState.phoneMicActive) Lang.t("إيقاف مايك الموبايل") else Lang.t("تشغيل مايك الموبايل (VB-CABLE)")
+        vbHint.text = if (AppState.hasVbCable) Lang.t("VB-CABLE مثبت (المايك يعمل منفصلا عن السماعة)") else Lang.t("VB-CABLE غير مثبت (صوت التطبيقات واللاب يعملان بدونه)")
         refreshSummary()
 
         discoveredBox.removeAllViews()

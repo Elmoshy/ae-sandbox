@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -56,9 +58,9 @@ class CameraTab(
         }
 
         val heroCard = Ui.card(ctx)
-        heroCard.addView(Ui.label(ctx, "كاميرا فورية ← صور اللاب", 16f, Ui.TEXT, bold = true))
+        heroCard.addView(Ui.label(ctx, Lang.t("كاميرا فورية ← صور اللاب"), 16f, Ui.TEXT, bold = true))
         heroCard.addView(Ui.spacer(ctx, 4))
-        statusLabel = Ui.label(ctx, "جاهز للتصوير والارسال المباشر", 12f, Ui.MUTED)
+        statusLabel = Ui.label(ctx, Lang.t("جاهز للتصوير والارسال المباشر"), 12f, Ui.MUTED)
         heroCard.addView(statusLabel)
         heroCard.addView(Ui.spacer(ctx, 12))
 
@@ -72,7 +74,7 @@ class CameraTab(
                 Ui.dp(ctx, 260),
             )
         }
-        emptyPreview = Ui.label(ctx, "الصورة هتظهر هنا للمعاينة قبل الارسال", 13f, Ui.MUTED).apply {
+        emptyPreview = Ui.label(ctx, Lang.t("الصورة هتظهر هنا للمعاينة قبل الارسال"), 13f, Ui.MUTED).apply {
             gravity = Gravity.CENTER
             val p = Ui.dp(ctx, 16)
             setPadding(p, p, p, p)
@@ -110,13 +112,13 @@ class CameraTab(
         heroCard.addView(progressBar)
         heroCard.addView(Ui.spacer(ctx, 8))
 
-        captureBtn = Ui.button(ctx, "التقاط صورة", primary = true) {
+        captureBtn = Ui.button(ctx, Lang.t("التقاط صورة"), primary = true) {
             if (!uploading) onTakePhoto()
         }
         heroCard.addView(captureBtn)
         heroCard.addView(Ui.spacer(ctx, 8))
 
-        sendBtn = Ui.button(ctx, "تاكيد وارسال للاب الان") {
+        sendBtn = Ui.button(ctx, Lang.t("تاكيد وارسال للاب الان")) {
             sendPending()
         }.apply {
             visibility = View.GONE
@@ -126,7 +128,7 @@ class CameraTab(
         heroCard.addView(sendBtn)
         heroCard.addView(Ui.spacer(ctx, 6))
 
-        discardBtn = Ui.button(ctx, "مسح الصورة") {
+        discardBtn = Ui.button(ctx, Lang.t("مسح الصورة")) {
             if (!uploading) clearPending(deleteFile = true)
         }.apply {
             visibility = View.GONE
@@ -141,9 +143,9 @@ class CameraTab(
         body.addView(heroCard)
 
         val settingsCard = Ui.card(ctx)
-        settingsCard.addView(Ui.label(ctx, "اعدادات الحفظ على اللاب", 15f, Ui.TEXT, bold = true))
+        settingsCard.addView(Ui.label(ctx, Lang.t("اعدادات الحفظ على اللاب"), 15f, Ui.TEXT, bold = true))
         settingsCard.addView(Ui.spacer(ctx, 6))
-        settingsCard.addView(Ui.label(ctx, "اسم الفولدر جوه Pictures (لو مش موجود بيتعمل لوحده)", 12f, Ui.MUTED))
+        settingsCard.addView(Ui.label(ctx, Lang.t("اسم الفولدر جوه Pictures (لو مش موجود بيتعمل لوحده)"), 12f, Ui.MUTED))
         settingsCard.addView(Ui.spacer(ctx, 8))
 
         folderInput = EditText(ctx).apply {
@@ -168,7 +170,7 @@ class CameraTab(
         settingsCard.addView(folderInput)
         settingsCard.addView(Ui.spacer(ctx, 8))
 
-        autoSwitch = AeSwitch(ctx, "ارسال تلقائي فور التصوير", AppState.photoAutoSend) { on ->
+        autoSwitch = AeSwitch(ctx, Lang.t("ارسال تلقائي فور التصوير"), AppState.photoAutoSend) { on ->
             AppState.photoAutoSend = on
             AppState.savePrefs(ctx)
         }
@@ -241,21 +243,21 @@ class CameraTab(
         progressBar.progress = 0
         sendBtn.visibility = View.GONE
         discardBtn.visibility = View.GONE
-        captureBtn.text = "التقاط صورة"
+        captureBtn.text = Lang.t("التقاط صورة")
         captureBtn.background = Ui.rounded(Ui.LIME, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
         captureBtn.setTextColor(Color.BLACK)
-        statusLabel.text = "جاهز للتصوير والارسال المباشر"
+        statusLabel.text = Lang.t("جاهز للتصوير والارسال المباشر")
         statusLabel.setTextColor(Ui.MUTED)
     }
 
     fun onPhotoCaptured(file: File) {
         pendingFile = file
-        metaLabel.text = "الحجم: ${formatSize(file.length())}"
+        metaLabel.text = Lang.t("الحجم") + ": ${formatSize(file.length())}"
         metaLabel.visibility = View.VISIBLE
         sendBtn.visibility = View.VISIBLE
-        sendBtn.text = "تاكيد وارسال للاب الان"
+        sendBtn.text = Lang.t("تاكيد وارسال للاب الان")
         discardBtn.visibility = View.VISIBLE
-        captureBtn.text = "اعادة تصوير"
+        captureBtn.text = Lang.t("اعادة تصوير")
         captureBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
         captureBtn.setTextColor(Ui.TEXT)
         thread(name = "ae-photo-preview", isDaemon = true) {
@@ -271,7 +273,7 @@ class CameraTab(
         if (AppState.photoAutoSend) {
             sendPending()
         } else {
-            statusLabel.text = "الصورة جاهزة اضغط تاكيد للارسال"
+            statusLabel.text = Lang.t("الصورة جاهزة اضغط تاكيد للارسال")
             statusLabel.setTextColor(Ui.LIME)
         }
     }
@@ -281,8 +283,8 @@ class CameraTab(
         if (uploading) return
         val host = AppState.pcHost.trim()
         if (host.isEmpty()) {
-            AppState.showNotice("اتصل بالكمبيوتر اولا من تاب الصوت")
-            statusLabel.text = "مفيش IP للكمبيوتر متصل حاليا"
+            AppState.showNotice(Lang.t("اتصل بالكمبيوتر اولا من تاب الصوت"))
+            statusLabel.text = Lang.t("مفيش IP للكمبيوتر متصل حاليا")
             statusLabel.setTextColor(Ui.DANGER)
             return
         }
@@ -292,8 +294,8 @@ class CameraTab(
         captureBtn.isEnabled = false
         progressBar.visibility = View.VISIBLE
         progressBar.progress = 0
-        sendBtn.text = "جاري الارسال..."
-        statusLabel.text = "جاري نقل الصورة للاب..."
+        sendBtn.text = Lang.t("جاري الارسال...")
+        statusLabel.text = Lang.t("جاري نقل الصورة للاب...")
         statusLabel.setTextColor(Ui.MUTED)
 
         val folder = AppState.photoFolder.ifBlank { "Æ SANDBOX" }
@@ -308,7 +310,7 @@ class CameraTab(
                     lastPct = pct
                     main.post {
                         progressBar.progress = pct
-                        sendBtn.text = "جاري الارسال $pct%"
+                        sendBtn.text = Lang.t("جاري الارسال") + " $pct%"
                     }
                 }
             }
@@ -325,18 +327,18 @@ class CameraTab(
                     progressBar.visibility = View.GONE
                     statusLabel.text = "تم الارسال والحفظ في Pictures\\$savedFolder"
                     statusLabel.setTextColor(Ui.LIME)
-                    lastSavedLabel.text = "اخر صورة: ${res.filename}"
+                    lastSavedLabel.text = Lang.t("اخر صورة") + ": ${res.filename}"
                     sendBtn.visibility = View.GONE
                     discardBtn.visibility = View.GONE
-                    captureBtn.text = "التقاط صورة جديدة"
+                    captureBtn.text = Lang.t("التقاط صورة جديدة")
                     captureBtn.background = Ui.rounded(Ui.LIME, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
                     captureBtn.setTextColor(Color.BLACK)
-                    AppState.showNotice("اتحفظت الصورة على اللاب: ${res.filename}")
+                    AppState.showNotice(Lang.t("اتحفظت الصورة على اللاب") + ": ${res.filename}")
                 } else {
                     progressBar.visibility = View.GONE
-                    statusLabel.text = "فشل الارسال: ${res.error}"
+                    statusLabel.text = Lang.t("فشل الارسال") + ": ${res.error}"
                     statusLabel.setTextColor(Ui.DANGER)
-                    sendBtn.text = "اعادة المحاولة"
+                    sendBtn.text = Lang.t("اعادة المحاولة")
                 }
             }
         }
@@ -348,10 +350,10 @@ class CameraTab(
         }
         if (!uploading && pendingFile == null) {
             if (AppState.pcHost.isBlank()) {
-                statusLabel.text = "اتصل باللاب الاول عشان الصور توصل"
+                statusLabel.text = Lang.t("اتصل باللاب الاول عشان الصور توصل")
                 statusLabel.setTextColor(Ui.MUTED)
-            } else if (statusLabel.text == "اتصل باللاب الاول عشان الصور توصل") {
-                statusLabel.text = "جاهز للتصوير والارسال المباشر"
+            } else if (statusLabel.text == Lang.t("اتصل باللاب الاول عشان الصور توصل")) {
+                statusLabel.text = Lang.t("جاهز للتصوير والارسال المباشر")
                 statusLabel.setTextColor(Ui.MUTED)
             }
         }

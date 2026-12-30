@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
@@ -33,9 +35,9 @@ class KeyboardTab(private val ctx: Context) {
         }
 
         val info = Ui.card(ctx)
-        info.addView(Ui.label(ctx, "الكيبورد المباشر (Live)", 15f, Ui.TEXT, bold = true))
+        info.addView(Ui.label(ctx, Lang.t("الكيبورد المباشر (Live)"), 15f, Ui.TEXT, bold = true))
         info.addView(Ui.spacer(ctx, 4))
-        statusLine = Ui.label(ctx, "غير متصل", 12f, Ui.MUTED)
+        statusLine = Ui.label(ctx, Lang.t("غير متصل"), 12f, Ui.MUTED)
         info.addView(statusLine)
         root.addView(info)
 
@@ -67,7 +69,7 @@ class KeyboardTab(private val ctx: Context) {
         root.addView(Ui.spacer(ctx, 10))
 
         input = EditText(ctx).apply {
-            hint = "اكتب هنا... كل حرف وكل Backspace هيروح للكمبيوتر فورا"
+            hint = Lang.t("اكتب هنا... كل حرف وكل Backspace هيروح للكمبيوتر فورا")
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
             gravity = Gravity.TOP or Gravity.START
@@ -97,7 +99,7 @@ class KeyboardTab(private val ctx: Context) {
         root.addView(input)
         root.addView(Ui.spacer(ctx, 10))
 
-        val clearBtn = Ui.button(ctx, "مسح الخانة محليا") {
+        val clearBtn = Ui.button(ctx, Lang.t("مسح الخانة محليا")) {
             suppressWatcher = true
             previousText = ""
             input.setText("")
@@ -114,20 +116,20 @@ class KeyboardTab(private val ctx: Context) {
                 statusLine.setTextColor(Ui.DANGER)
             }
             AppState.reconnecting -> {
-                statusLine.text = "غير متصل — جاري إعادة المحاولة"
+                statusLine.text = Lang.t("غير متصل — جاري إعادة المحاولة")
                 statusLine.setTextColor(Ui.MUTED)
             }
             AppState.connected && AppState.lastKeyAckMs > 0L -> {
                 val ts = timeFmt.format(Date(AppState.lastKeyAckMs))
-                statusLine.text = "متصل · آخر إرسال $ts"
+                statusLine.text = Lang.t("متصل") + " · " + Lang.t("آخر إرسال") + " $ts"
                 statusLine.setTextColor(Ui.LIME)
             }
             AppState.connected -> {
-                statusLine.text = "متصل"
+                statusLine.text = Lang.t("متصل")
                 statusLine.setTextColor(Ui.LIME)
             }
             else -> {
-                statusLine.text = "غير متصل"
+                statusLine.text = Lang.t("غير متصل")
                 statusLine.setTextColor(Ui.MUTED)
             }
         }

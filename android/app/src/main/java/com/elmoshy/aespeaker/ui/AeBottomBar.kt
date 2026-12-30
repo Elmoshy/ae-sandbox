@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.Context
@@ -132,7 +134,7 @@ class AeBottomBar(
 
         items.forEachIndexed { i, item ->
             val active = i == idx
-            item.container.contentDescription = if (active) "${labels[i]} محدد" else labels[i]
+            item.container.contentDescription = if (active) labels[i] + Lang.t(" محدد") else labels[i]
             item.label.typeface = if (active) Ui.bold(context) else Ui.semibold(context)
 
             if (!animate || (i != idx && i != prev)) {

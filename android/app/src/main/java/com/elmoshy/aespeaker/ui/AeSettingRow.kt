@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.res.ColorStateList
@@ -109,8 +111,8 @@ class AeSettingRow(
     }
 
     private fun updateDescription() {
-        val base = "$titleText، ${summaryView.text}"
-        header.contentDescription = if (expanded) "$base، مفتوح" else base
+        val base = titleText + Lang.t("، ") + summaryView.text
+        header.contentDescription = if (expanded) base + Lang.t("، مفتوح") else base
     }
 
     private fun toggle() {
