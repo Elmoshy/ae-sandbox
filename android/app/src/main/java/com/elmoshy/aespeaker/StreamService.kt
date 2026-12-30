@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -97,7 +99,7 @@ class StreamService : Service() {
                 } else if (AppState.connected && AppState.pcHost.isNotBlank()) {
                     startPcStream()
                 } else {
-                    AppState.showNotice("اتصل بالكمبيوتر أولا")
+                    AppState.showNotice(Lang.t("اتصل بالكمبيوتر أولا"))
                 }
                 goForeground(currentForegroundType())
                 AppState.notifyChanged()
@@ -144,7 +146,7 @@ class StreamService : Service() {
                 if (data != null) {
                     startAppsCapture(code, data)
                 } else {
-                    AppState.showNotice("تم رفض صلاحية التقاط صوت التطبيقات")
+                    AppState.showNotice(Lang.t("تم رفض صلاحية التقاط صوت التطبيقات"))
                 }
             }
         }
@@ -217,7 +219,7 @@ class StreamService : Service() {
                     mainHandler.postDelayed(reconnectRunnable, delay)
                 } else {
                     AppState.reconnecting = false
-                    AppState.showNotice("انقطع الاتصال: $reason")
+                    AppState.showNotice(Lang.t("انقطع الاتصال") + ": $reason")
                 }
                 AppState.notifyChanged()
                 updateNotification()
@@ -300,7 +302,7 @@ class StreamService : Service() {
 
     fun startMicCapture() {
         if (AppState.pcHost.isBlank()) {
-            AppState.showNotice("اتصل بالكمبيوتر أولا")
+            AppState.showNotice(Lang.t("اتصل بالكمبيوتر أولا"))
             return
         }
         stopMicCapture()
@@ -316,7 +318,7 @@ class StreamService : Service() {
             frameMs = AppState.micFrameMs,
             onStopped = { err ->
                 AppState.phoneMicActive = false
-                if (err != null) AppState.showNotice("المايك توقف: $err")
+                if (err != null) AppState.showNotice(Lang.t("المايك توقف") + ": $err")
                 else AppState.notifyChanged()
                 releaseWakeLockIfIdle()
                 updateNotification()
@@ -341,7 +343,7 @@ class StreamService : Service() {
 
     private fun startAppsCapture(resultCode: Int, data: Intent) {
         if (AppState.pcHost.isBlank()) {
-            AppState.showNotice("اتصل بالكمبيوتر أولا")
+            AppState.showNotice(Lang.t("اتصل بالكمبيوتر أولا"))
             return
         }
         stopAppsCapture()
@@ -352,7 +354,7 @@ class StreamService : Service() {
         )
         val mgr = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         val proj = mgr.getMediaProjection(resultCode, data) ?: run {
-            AppState.showNotice("تعذر بدء التقاط صوت التطبيقات")
+            AppState.showNotice(Lang.t("تعذر بدء التقاط صوت التطبيقات"))
             return
         }
         projection = proj
@@ -378,9 +380,9 @@ class StreamService : Service() {
                 AppState.phoneAppsActive = false
                 if (err != null) {
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        AppState.showNotice("صلاحية الميكروفون مرفوضة")
+                        AppState.showNotice(Lang.t("صلاحية الميكروفون مرفوضة"))
                     } else {
-                        AppState.showNotice("صوت التطبيقات توقف: $err")
+                        AppState.showNotice(Lang.t("صوت التطبيقات توقف") + ": $err")
                     }
                 } else AppState.notifyChanged()
                 releaseWakeLockIfIdle()
@@ -463,9 +465,9 @@ class StreamService : Service() {
                     if (AppState.lastAudioInError != audioInError) {
                         AppState.lastAudioInError = audioInError
                         val msg = when (audioInError) {
-                            "vbcable_missing" -> "ثبّت VB-CABLE على الكمبيوتر الأول"
-                            "vbcable_partial" -> "VB-CABLE ناقص على الكمبيوتر: CABLE Input مش موجود"
-                            else -> "خطأ في صوت الكمبيوتر: $audioInError"
+                            "vbcable_missing" -> Lang.t("ثبّت VB-CABLE على الكمبيوتر الأول")
+                            "vbcable_partial" -> Lang.t("VB-CABLE ناقص على الكمبيوتر: CABLE Input مش موجود")
+                            else -> Lang.t("خطأ في صوت الكمبيوتر") + ": $audioInError"
                         }
                         AppState.showNotice(msg)
                     }
@@ -490,7 +492,7 @@ class StreamService : Service() {
             }
             "error" -> {
                 val code = obj.optString("code", "")
-                val msg = obj.optString("detail", obj.optString("message", "حدث خطأ على الكمبيوتر"))
+                val msg = obj.optString("detail", obj.optString("message", Lang.t("حدث خطأ على الكمبيوتر")))
                 if (code == "key_failed") {
                     AppState.lastKeyError = msg
                 }
@@ -619,10 +621,10 @@ class StreamService : Service() {
         )
         val pcLabel = AppState.pcName.ifBlank { AppState.pcHost }
         val text = when {
-            AppState.streamingPc -> "بث صوت الكمبيوتر نشط ($pcLabel)"
-            AppState.connected -> "متصل بـ $pcLabel"
-            AppState.reconnecting -> "جاري إعادة الاتصال..."
-            else -> "جاهز للاتصال"
+            AppState.streamingPc -> Lang.t("بث صوت الكمبيوتر نشط") + " ($pcLabel)"
+            AppState.connected -> Lang.t("متصل بـ") + " $pcLabel"
+            AppState.reconnecting -> Lang.t("جاري إعادة الاتصال...")
+            else -> Lang.t("جاهز للاتصال")
         }
 
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -646,28 +648,28 @@ class StreamService : Service() {
 
         when {
             AppState.streamingPc -> {
-                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف مؤقت", ACTION_TOGGLE_STREAM, 1))
-                builder.addAction(notifAction(R.drawable.ic_link_off, "قطع الاتصال", ACTION_DISCONNECT, 2))
-                val muteTitle = if (AppState.mutePcWhileStreaming) "إلغاء الكتم" else "كتم اللاب"
+                builder.addAction(notifAction(R.drawable.ic_pause, Lang.t("إيقاف مؤقت"), ACTION_TOGGLE_STREAM, 1))
+                builder.addAction(notifAction(R.drawable.ic_link_off, Lang.t("قطع الاتصال"), ACTION_DISCONNECT, 2))
+                val muteTitle = if (AppState.mutePcWhileStreaming) Lang.t("إلغاء الكتم") else Lang.t("كتم اللاب")
                 val muteIcon = if (AppState.mutePcWhileStreaming) R.drawable.ic_volume_on else R.drawable.ic_volume_off
                 builder.addAction(notifAction(muteIcon, muteTitle, ACTION_TOGGLE_MUTE, 3))
             }
             AppState.connected -> {
-                builder.addAction(notifAction(R.drawable.ic_play, "تشغيل", ACTION_TOGGLE_STREAM, 1))
-                builder.addAction(notifAction(R.drawable.ic_link_off, "قطع الاتصال", ACTION_DISCONNECT, 2))
-                val muteTitle = if (AppState.mutePcWhileStreaming) "إلغاء الكتم" else "كتم اللاب"
+                builder.addAction(notifAction(R.drawable.ic_play, Lang.t("تشغيل"), ACTION_TOGGLE_STREAM, 1))
+                builder.addAction(notifAction(R.drawable.ic_link_off, Lang.t("قطع الاتصال"), ACTION_DISCONNECT, 2))
+                val muteTitle = if (AppState.mutePcWhileStreaming) Lang.t("إلغاء الكتم") else Lang.t("كتم اللاب")
                 val muteIcon = if (AppState.mutePcWhileStreaming) R.drawable.ic_volume_on else R.drawable.ic_volume_off
                 builder.addAction(notifAction(muteIcon, muteTitle, ACTION_TOGGLE_MUTE, 3))
             }
             AppState.reconnecting -> {
-                builder.addAction(notifAction(R.drawable.ic_link_off, "إلغاء المحاولة", ACTION_DISCONNECT, 2))
-                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف الخدمة", ACTION_STOP_SERVICE, 5))
+                builder.addAction(notifAction(R.drawable.ic_link_off, Lang.t("إلغاء المحاولة"), ACTION_DISCONNECT, 2))
+                builder.addAction(notifAction(R.drawable.ic_pause, Lang.t("إيقاف الخدمة"), ACTION_STOP_SERVICE, 5))
             }
             else -> {
                 if (AppState.pcHost.isNotBlank()) {
-                    builder.addAction(notifAction(R.drawable.ic_play, "اتصال", ACTION_CONNECT, 4))
+                    builder.addAction(notifAction(R.drawable.ic_play, Lang.t("اتصال"), ACTION_CONNECT, 4))
                 }
-                builder.addAction(notifAction(R.drawable.ic_pause, "إيقاف الخدمة", ACTION_STOP_SERVICE, 5))
+                builder.addAction(notifAction(R.drawable.ic_pause, Lang.t("إيقاف الخدمة"), ACTION_STOP_SERVICE, 5))
             }
         }
 
