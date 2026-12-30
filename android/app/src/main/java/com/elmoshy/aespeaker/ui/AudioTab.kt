@@ -27,7 +27,7 @@ class AudioTab(
     private val onRequestAppsCapture: () -> Unit,
     private val onRequestMicPermission: () -> Unit,
 ) {
-    val root: LinearLayout
+    val root: View
     private val statusTitle: TextView
     private val pingPill: TextView
     private val ipPill: TextView
@@ -409,19 +409,27 @@ class AudioTab(
         phoneCard.addView(vbHint)
         body.addView(phoneCard)
 
-        root = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Ui.BG)
-            addView(body, LinearLayout.LayoutParams(
+        val heightDp = ctx.resources.displayMetrics.heightPixels / ctx.resources.displayMetrics.density
+        if (heightDp >= 780f) {
+            root = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(Ui.BG)
+                addView(body, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                ))
+            }
+            phoneCard.layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.MATCH_PARENT,
-            ))
+                0,
+                1f,
+            ).apply { bottomMargin = Ui.dp(ctx, 12) }
+        } else {
+            root = ScrollView(ctx).apply {
+                setBackgroundColor(Ui.BG)
+                addView(body)
+            }
         }
-        phoneCard.layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT,
-            0,
-            1f,
-        ).apply { bottomMargin = Ui.dp(ctx, 12) }
         refreshSummary()
     }
 
