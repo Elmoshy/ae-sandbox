@@ -20,6 +20,7 @@ object AppState {
 
     @Volatile var connected: Boolean = false
     @Volatile var reconnecting: Boolean = false
+    @Volatile var langEn: Boolean = false
     @Volatile var pcHost: String = ""
     @Volatile var pcName: String = ""
     @Volatile var pcDefaultOutput: String = ""
@@ -87,6 +88,8 @@ object AppState {
 
     fun loadPrefs(ctx: Context) {
         val sp = ctx.getSharedPreferences("aespeaker_v2", Context.MODE_PRIVATE)
+        langEn = sp.getBoolean("langEn", false)
+        Lang.en = langEn
         pcHost = sp.getString("pcHost", "") ?: ""
         mutePcWhileStreaming = sp.getBoolean("mutePc", false)
         phoneGain = sp.getFloat("phoneGain", 1.0f)
@@ -115,6 +118,7 @@ object AppState {
 
     fun savePrefs(ctx: Context) {
         ctx.getSharedPreferences("aespeaker_v2", Context.MODE_PRIVATE).edit()
+            .putBoolean("langEn", langEn)
             .putString("pcHost", pcHost)
             .putBoolean("mutePc", mutePcWhileStreaming)
             .putFloat("phoneGain", phoneGain)
