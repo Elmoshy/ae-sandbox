@@ -1,18 +1,23 @@
 package com.elmoshy.aespeaker.ui
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import com.elmoshy.aespeaker.StreamService
 import com.elmoshy.aespeaker.core.AppState
+import com.elmoshy.aespeaker.net.PhotoClient
 import org.json.JSONObject
+import kotlin.concurrent.thread
 
 class ControlTab(private val ctx: Context) {
     val root: ScrollView
@@ -20,6 +25,9 @@ class ControlTab(private val ctx: Context) {
     private val volValue: TextView
     private val volSlider: AeSlider
     private val muteSwitch: AeSwitch
+    private val shotImage: ImageView
+    private val shotStatus: TextView
+    private var shotBusy = false
 
     init {
         val body = LinearLayout(ctx).apply {
@@ -110,6 +118,26 @@ class ControlTab(private val ctx: Context) {
         powerCard.addView(Ui.button(ctx, "سكون (Sleep)", danger = true) { sendPower("sleep") })
         body.addView(powerCard)
 
+        val shotCard = Ui.card(ctx)
+        shotCard.addView(Ui.label(ctx, "سكرين شوت شاشة اللاب", 15f, Ui.TEXT, bold = true))
+        shotCard.addView(Ui.spacer(ctx, 8))
+        shotImage = ImageView(ctx).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = View.GONE
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
+        }
+        shotCard.addView(shotImage)
+        shotCard.addView(Ui.spacer(ctx, 8))
+        shotCard.addView(Ui.button(ctx, "Take Screenshot") { takeScreenshot() })
+        shotCard.addView(Ui.spacer(ctx, 6))
+        shotStatus = Ui.label(ctx, "الشاشة الأساسية للكمبيوتر", 12f, Ui.MUTED)
+        shotCard.addView(shotStatus)
+        body.addView(shotCard)
+
         root = ScrollView(ctx).apply {
             setBackgroundColor(Ui.BG)
             addView(body)
@@ -136,6 +164,31 @@ class ControlTab(private val ctx: Context) {
             put("t", "power")
             put("action", action)
         })
+    }
+
+    private fun takeScreenshot() {
+        val host = AppState.pcHost.trim()
+        if (host.isEmpty()) {
+            shotStatus.text = "اتصل باللاب الأول عشان تاخد سكرين شوت"
+            return
+        }
+        if (shotBusy) return
+        shotBusy = true
+        shotStatus.text = "جاري أخذ السكرين شوت..."
+        thread(name = "ae-shot", isDaemon = true) {
+            val res = PhotoClient.screenshot(host)
+            Handler(Looper.getMainLooper()).post {
+                shotBusy = false
+                val bmp = res.bitmap
+                if (bmp != null) {
+                    shotImage.setImageBitmap(bmp)
+                    shotImage.visibility = View.VISIBLE
+                    shotStatus.text = "سكرين شوت ${bmp.width}×${bmp.height}"
+                } else {
+                    shotStatus.text = res.error
+                }
+            }
+        }
     }
 
     fun render() {
