@@ -117,6 +117,8 @@ object Lang {
         "خطأ في كتابة الصورة على اللاب" to "Error writing the photo on the laptop",
         "مش قادر يحفظ الصورة في مكانها النهائي" to "Could not save the photo to its final place",
         "فشل الحفظ على الكمبيوتر" to "Saving on the PC failed",
+        "اتحفظت في الجاليري" to "Saved to the gallery",
+        "مش قادر يحفظها في الجاليري" to "Could not save it to the gallery",
         "تعذر فتح الكاميرا" to "Could not open the camera",
         "خطأ" to "error",
         "تم العثور على" to "Found",
