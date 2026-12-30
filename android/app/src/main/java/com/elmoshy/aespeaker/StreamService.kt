@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import com.elmoshy.aespeaker.audio.AudioCapture
 import com.elmoshy.aespeaker.audio.PcmPlayer
 import com.elmoshy.aespeaker.core.AppState
@@ -63,6 +64,7 @@ class StreamService : Service() {
     private val alive = AtomicBoolean(true)
 
     @Volatile private var wantConnection = false
+    @Volatile private var shuttingDown = false
     @Volatile private var targetHost = ""
     @Volatile private var targetPort = Protocol.TCP_CONTROL_PORT
     private var reconnectAttempt = 0
@@ -128,11 +130,7 @@ class StreamService : Service() {
                 return START_STICKY
             }
             ACTION_STOP_SERVICE -> {
-                disconnect()
-                stopAppsCapture()
-                stopMicCapture()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+                shutdownAndStop()
                 return START_NOT_STICKY
             }
             ACTION_START_APPS -> {
@@ -156,21 +154,56 @@ class StreamService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
+        cleanupAll()
+        instance = null
+        super.onDestroy()
+    }
+
+    private fun cleanupAll() {
         alive.set(false)
         wantConnection = false
-        mainHandler.removeCallbacks(reconnectRunnable)
-        stopAppsCapture()
-        stopMicCapture()
+        mainHandler.removeCallbacksAndMessages(null)
+        val cap = micCapture
+        micCapture = null
+        try { cap?.stop() } catch (_: Throwable) {}
+        val apps = appsCapture
+        appsCapture = null
+        try { apps?.stop() } catch (_: Throwable) {}
+        val proj = projection
+        projection = null
+        try { proj?.stop() } catch (_: Throwable) {}
         stopUdpReceiver()
-        tcp?.stop()
-        player.stop()
+        try { tcp?.stop() } catch (_: Throwable) {}
+        tcp = null
+        try { player.stop() } catch (_: Throwable) {}
         try { if (wakeLock?.isHeld == true) wakeLock?.release() } catch (_: Throwable) {}
+        wakeLock = null
         AppState.connected = false
         AppState.reconnecting = false
         AppState.streamingPc = false
+        AppState.phoneAppsActive = false
+        AppState.phoneMicActive = false
         AppState.notifyChanged()
-        instance = null
-        super.onDestroy()
+    }
+
+    fun shutdownAndStop() {
+        if (shuttingDown) return
+        shuttingDown = true
+        sendControl(JSONObject().apply {
+            put("t", "audio_in_stop")
+            put("direction", "both")
+        })
+        sendControl(JSONObject().put("t", "stream_pc_stop"))
+        cleanupAll()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.cancel(NOTIF_ID)
+        } catch (_: Throwable) {}
+        stopSelf()
+        Handler(Looper.getMainLooper()).postDelayed({
+            try { Process.killProcess(Process.myPid()) } catch (_: Throwable) {}
+        }, 400)
     }
 
     fun connectTo(host: String, port: Int = Protocol.TCP_CONTROL_PORT) {
@@ -585,6 +618,7 @@ class StreamService : Service() {
     }
 
     private fun goForeground(type: Int) {
+        if (shuttingDown) return
         val notif = buildNotification()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -601,6 +635,7 @@ class StreamService : Service() {
     }
 
     private fun updateNotification() {
+        if (shuttingDown) return
         try {
             val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             nm.notify(NOTIF_ID, buildNotification())
