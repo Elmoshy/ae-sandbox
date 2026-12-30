@@ -395,13 +395,16 @@ class StreamService : Service() {
     }
 
     fun stopAppsCapture() {
-        appsCapture?.stop()
+        val cap = appsCapture
+        val proj = projection
         appsCapture = null
-        try { projection?.stop() } catch (_: Throwable) {}
         projection = null
+        cap?.stop()
+        try { proj?.stop() } catch (_: Throwable) {}
         AppState.phoneAppsActive = false
         AppState.notifyChanged()
         releaseWakeLockIfIdle()
+        goForeground(currentForegroundType())
         updateNotification()
     }
 
