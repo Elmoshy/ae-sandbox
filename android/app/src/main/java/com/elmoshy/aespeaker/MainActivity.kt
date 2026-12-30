@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
@@ -110,6 +112,21 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         brandCol.addView(Ui.label(this, "Æ SANDBOX", 18f, Ui.TEXT, bold = true))
+        val langToggle = Ui.label(this, "Æ", 26f, Ui.LIME, bold = true).apply {
+            typeface = Ui.display(this@MainActivity)
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = Ui.dp(this@MainActivity, 2)
+                bottomMargin = Ui.dp(this@MainActivity, 2)
+            }
+            isClickable = true
+            contentDescription = "Æ language"
+            setOnClickListener { toggleLanguage() }
+        }
+        brandCol.addView(langToggle)
         brandCol.addView(Ui.label(this, "Audio · Control · Live Camera", 10f, Ui.MUTED))
         header.addView(brandCol)
 
@@ -131,7 +148,7 @@ class MainActivity : Activity() {
             }
             background = Ui.rounded(Ui.MUTED, Ui.MUTED, 99, this@MainActivity)
         }
-        statusPillText = Ui.label(this, "غير متصل", 11f, Ui.MUTED, bold = true)
+        statusPillText = Ui.label(this, Lang.t("غير متصل"), 11f, Ui.MUTED, bold = true)
         statusPill.addView(statusDot)
         statusPill.addView(statusPillText)
         header.addView(statusPill)
@@ -164,7 +181,7 @@ class MainActivity : Activity() {
 
         bottomBar = AeBottomBar(
             ctx = this,
-            labels = listOf("الصوت", "التحكم", "الكيبورد", "الكاميرا"),
+            labels = listOf(Lang.t("الصوت"), Lang.t("التحكم"), Lang.t("الكيبورد"), Lang.t("الكاميرا")),
             iconRes = listOf(
                 R.drawable.ic_nav_audio,
                 R.drawable.ic_nav_control,
@@ -213,14 +230,14 @@ class MainActivity : Activity() {
                     statusDot.background = Ui.rounded(amber, amber, 99, this)
                     statusPillText.setTextColor(amber)
                 }
-                statusPillText.text = "اعادة اتصال"
+                statusPillText.text = Lang.t("اعادة اتصال")
             }
             else -> {
                 if (lastStatusKind != 0) {
                     statusDot.background = Ui.rounded(Ui.MUTED, Ui.MUTED, 99, this)
                     statusPillText.setTextColor(Ui.MUTED)
                 }
-                statusPillText.text = "غير متصل"
+                statusPillText.text = Lang.t("غير متصل")
             }
         }
         lastStatusKind = kind
@@ -282,7 +299,7 @@ class MainActivity : Activity() {
             @Suppress("DEPRECATION")
             startActivityForResult(intent, REQ_CAPTURE)
         } catch (t: Throwable) {
-            Toast.makeText(this, "تعذر فتح الكاميرا: ${t.message ?: "خطأ"}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, Lang.t("تعذر فتح الكاميرا") + ": " + (t.message ?: Lang.t("خطأ")), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -295,14 +312,14 @@ class MainActivity : Activity() {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 openAppsConsent()
             } else {
-                Toast.makeText(this, "لازم تسمح بصلاحية الميكروفون عشان صوت التطبيقات يشتغل", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, Lang.t("لازم تسمح بصلاحية الميكروفون عشان صوت التطبيقات يشتغل"), Toast.LENGTH_LONG).show()
             }
         }
         if (requestCode == REQ_CAMERA) {
             if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                 openSystemCamera()
             } else {
-                Toast.makeText(this, "لازم تسمح بصلاحية الكاميرا عشان التصوير يشتغل", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, Lang.t("لازم تسمح بصلاحية الكاميرا عشان التصوير يشتغل"), Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -329,7 +346,7 @@ class MainActivity : Activity() {
                     selectTab(3)
                     cameraTab.onPhotoCaptured(f)
                 } else {
-                    Toast.makeText(this, "الصورة متحفظتش جرب تصور تاني", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this, Lang.t("الصورة متحفظتش جرب تصور تاني"), Toast.LENGTH_SHORT).show()
                 }
             } else if (!savedPath.isNullOrBlank()) {
                 try { File(savedPath).delete() } catch (_: Throwable) {}
@@ -342,6 +359,13 @@ class MainActivity : Activity() {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_ACTIVE_TAB, activeTab)
         pendingPhotoFile?.let { outState.putString(STATE_PENDING_PHOTO, it.absolutePath) }
+    }
+
+    private fun toggleLanguage() {
+        Lang.en = !Lang.en
+        AppState.langEn = Lang.en
+        AppState.savePrefs(this)
+        recreate()
     }
 
     override fun onStart() {
