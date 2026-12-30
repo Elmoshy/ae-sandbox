@@ -26,6 +26,8 @@ import com.elmoshy.aespeaker.ui.AudioTab
 import com.elmoshy.aespeaker.ui.CameraTab
 import com.elmoshy.aespeaker.ui.ControlTab
 import com.elmoshy.aespeaker.ui.KeyboardTab
+import com.elmoshy.aespeaker.ui.AeSheet
+import com.elmoshy.aespeaker.ui.SettingsTab
 import com.elmoshy.aespeaker.ui.Ui
 import java.io.File
 import java.text.SimpleDateFormat
@@ -48,6 +50,8 @@ class MainActivity : Activity() {
     private lateinit var controlTab: ControlTab
     private lateinit var keyboardTab: KeyboardTab
     private lateinit var cameraTab: CameraTab
+    private lateinit var settingsTab: SettingsTab
+    private lateinit var sheet: AeSheet
     private lateinit var tabContainer: FrameLayout
     private lateinit var bottomBar: AeBottomBar
     private lateinit var statusDot: View
@@ -55,6 +59,7 @@ class MainActivity : Activity() {
     private var pendingPhotoFile: File? = null
     private var activeTab = 0
     private var lastStatusKind = -1
+    private var autoReconnectTried = false
 
     private val stateListener: () -> Unit = {
         renderHeaderStatus()
@@ -62,6 +67,7 @@ class MainActivity : Activity() {
         controlTab.render()
         keyboardTab.render()
         cameraTab.render()
+        settingsTab.render()
         AppState.lastNotice?.let { msg ->
             AppState.lastNotice = null
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
@@ -94,6 +100,7 @@ class MainActivity : Activity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.BG)
+            layoutDirection = if (Lang.en) View.LAYOUT_DIRECTION_LTR else View.LAYOUT_DIRECTION_RTL
         }
 
         val header = LinearLayout(this).apply {
@@ -101,41 +108,16 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(
                 Ui.dp(this@MainActivity, 16),
-                Ui.dp(this@MainActivity, 14),
+                Ui.dp(this@MainActivity, 8),
                 Ui.dp(this@MainActivity, 16),
-                Ui.dp(this@MainActivity, 10),
+                Ui.dp(this@MainActivity, 12),
             )
         }
-
-        val brandCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        brandCol.addView(Ui.label(this, "Æ SANDBOX", 18f, Ui.TEXT, bold = true))
-        brandCol.addView(Ui.label(this, "Audio · Control · Live Camera", 10f, Ui.MUTED))
-        header.addView(brandCol)
-
-        val langToggle = Ui.label(this, "Æ", 19f, Ui.LIME, bold = true).apply {
-            typeface = Ui.display(this@MainActivity)
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ).apply {
-                marginStart = Ui.dp(this@MainActivity, 10)
-                marginEnd = Ui.dp(this@MainActivity, 10)
-            }
-            isClickable = true
-            contentDescription = "Æ language"
-            setOnClickListener { toggleLanguage() }
-        }
-        header.addView(langToggle)
 
         val statusPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, this@MainActivity)
+            background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, 99, this@MainActivity)
             setPaddingRelative(
                 Ui.dp(this@MainActivity, 10),
                 Ui.dp(this@MainActivity, 6),
@@ -146,18 +128,83 @@ class MainActivity : Activity() {
         statusDot = View(this).apply {
             val s = Ui.dp(this@MainActivity, 7)
             layoutParams = LinearLayout.LayoutParams(s, s).apply {
-                marginEnd = Ui.dp(this@MainActivity, 6)
+                marginEnd = Ui.dp(this@MainActivity, 7)
             }
             background = Ui.rounded(Ui.MUTED, Ui.MUTED, 99, this@MainActivity)
         }
         statusPillText = Ui.label(this, Lang.t("غير متصل"), 11f, Ui.MUTED, bold = true)
         statusPill.addView(statusDot)
         statusPill.addView(statusPillText)
-        header.addView(statusPill)
+
+        val brandCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.END
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        brandCol.addView(TextView(this).apply {
+            text = "AUDIO ATELIER"
+            textSize = 8.5f
+            letterSpacing = 0.18f
+            setTextColor(Ui.MUTED)
+            typeface = Ui.display(this@MainActivity)
+            includeFontPadding = false
+            gravity = Gravity.END
+        })
+        val wordRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutDirection = View.LAYOUT_DIRECTION_LTR
+        }
+        val aeToggle = TextView(this).apply {
+            text = "Æ"
+            textSize = 17f
+            setTextColor(Ui.LIME)
+            typeface = Ui.display(this@MainActivity)
+            includeFontPadding = false
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Æ language"
+            setOnClickListener { toggleLanguage() }
+            Ui.pressFeedback(this)
+        }
+        val sandboxWord = TextView(this).apply {
+            text = " SANDBOX"
+            textSize = 17f
+            setTextColor(Ui.TEXT)
+            typeface = Ui.display(this@MainActivity)
+            includeFontPadding = false
+        }
+        wordRow.addView(aeToggle)
+        wordRow.addView(sandboxWord)
+        brandCol.addView(wordRow)
+        brandCol.addView(TextView(this).apply {
+            text = "WASAPI · CONTROL · LIVE CAMERA"
+            textSize = 8.5f
+            letterSpacing = 0.06f
+            setTextColor(Ui.MUTED)
+            typeface = Ui.regular(this@MainActivity)
+            includeFontPadding = false
+            gravity = Gravity.END
+        })
+
+        val headerSpacer = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        }
+        if (Lang.en) {
+            header.addView(statusPill)
+            header.addView(headerSpacer)
+            header.addView(brandCol)
+        } else {
+            header.addView(brandCol)
+            header.addView(headerSpacer)
+            header.addView(statusPill)
+        }
         root.addView(header)
 
+        sheet = AeSheet(this)
         audioTab = AudioTab(
             ctx = this,
+            sheet = sheet,
             onRequestAppsCapture = { requestAppsCapture() },
             onRequestMicPermission = { requestMicAndStart() },
         )
@@ -166,6 +213,18 @@ class MainActivity : Activity() {
         cameraTab = CameraTab(
             ctx = this,
             onTakePhoto = { requestCameraAndCapture() },
+        )
+        settingsTab = SettingsTab(
+            ctx = this,
+            onLanguage = { english -> if (Lang.en != english) toggleLanguage() },
+            onTheme = { amoled ->
+                if (AppState.themeAmoled != amoled) {
+                    AppState.themeAmoled = amoled
+                    AppState.savePrefs(this)
+                    recreate()
+                }
+            },
+            onKeepScreenOn = { on -> applyKeepScreenOn(on) },
         )
 
         tabContainer = FrameLayout(this).apply {
@@ -178,17 +237,25 @@ class MainActivity : Activity() {
             addView(controlTab.root)
             addView(keyboardTab.root)
             addView(cameraTab.root)
+            addView(settingsTab.root)
         }
         root.addView(tabContainer)
 
         bottomBar = AeBottomBar(
             ctx = this,
-            labels = listOf(Lang.t("الصوت"), Lang.t("التحكم"), Lang.t("الكيبورد"), Lang.t("الكاميرا")),
+            labels = listOf(
+                Lang.t("الصوت"),
+                Lang.t("التحكم"),
+                Lang.t("الكيبورد"),
+                Lang.t("الكاميرا"),
+                Lang.t("الإعدادات"),
+            ),
             iconRes = listOf(
                 R.drawable.ic_nav_audio,
                 R.drawable.ic_nav_control,
                 R.drawable.ic_nav_keyboard,
                 R.drawable.ic_nav_camera,
+                R.drawable.ic_nav_settings,
             ),
             onSelect = { idx -> selectTab(idx) },
         )
@@ -206,8 +273,17 @@ class MainActivity : Activity() {
         }
 
         setContentView(root)
+        applyKeepScreenOn(AppState.keepScreenOn)
         selectTab(savedInstanceState?.getInt(STATE_ACTIVE_TAB, 0) ?: 0)
         renderHeaderStatus()
+    }
+
+    private fun applyKeepScreenOn(on: Boolean) {
+        if (on) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
     }
 
     private fun renderHeaderStatus() {
@@ -251,6 +327,7 @@ class MainActivity : Activity() {
         controlTab.root.visibility = if (idx == 1) View.VISIBLE else View.GONE
         keyboardTab.root.visibility = if (idx == 2) View.VISIBLE else View.GONE
         cameraTab.root.visibility = if (idx == 3) View.VISIBLE else View.GONE
+        settingsTab.root.visibility = if (idx == 4) View.VISIBLE else View.GONE
         bottomBar.setSelected(idx)
     }
 
@@ -373,11 +450,18 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         AppState.addListener(stateListener)
+        if (AppState.autoReconnect && !AppState.connected && !AppState.reconnecting &&
+            AppState.pcHost.isNotBlank() && !autoReconnectTried
+        ) {
+            autoReconnectTried = true
+            StreamService.instance?.connectTo(AppState.pcHost)
+        }
         renderHeaderStatus()
         audioTab.render()
         controlTab.render()
         keyboardTab.render()
         cameraTab.render()
+        settingsTab.render()
     }
 
     override fun onStop() {
