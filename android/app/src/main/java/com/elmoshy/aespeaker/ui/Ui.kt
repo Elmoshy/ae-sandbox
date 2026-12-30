@@ -59,6 +59,7 @@ object Ui {
     const val DUR_BASE = 180L
 
     private val fontCache = HashMap<Int, Typeface>()
+    private var displayCache: Typeface? = null
 
     fun font(ctx: Context, resId: Int): Typeface {
         fontCache[resId]?.let { return it }
@@ -71,13 +72,24 @@ object Ui {
         return face
     }
 
-    fun regular(ctx: Context): Typeface = font(ctx, R.font.plex_regular)
+    fun regular(ctx: Context): Typeface = font(ctx, R.font.almarai_regular)
 
-    fun semibold(ctx: Context): Typeface = font(ctx, R.font.plex_semibold)
+    fun semibold(ctx: Context): Typeface = font(ctx, R.font.almarai_bold)
 
-    fun bold(ctx: Context): Typeface = font(ctx, R.font.plex_bold)
+    fun bold(ctx: Context): Typeface = font(ctx, R.font.almarai_xbold)
 
-    fun display(ctx: Context): Typeface = font(ctx, R.font.space_grotesk)
+    fun display(ctx: Context): Typeface {
+        displayCache?.let { return it }
+        val face = try {
+            Typeface.Builder(ctx.assets, "fonts/archivo.ttf")
+                .setFontVariationSettings("'wdth' 125, 'wght' 700")
+                .build()
+        } catch (_: Throwable) {
+            null
+        } ?: bold(ctx)
+        displayCache = face
+        return face
+    }
 
     fun pressFeedback(view: View) {
         view.setOnTouchListener { v, event ->
@@ -257,7 +269,6 @@ object Ui {
             textSize = sizeSp
             setTextColor(color)
             typeface = display(ctx)
-            setTypeface(display(ctx), Typeface.BOLD)
             includeFontPadding = false
             maxLines = 1
         }
@@ -270,7 +281,6 @@ object Ui {
             letterSpacing = 0.06f
             setTextColor(if (lime) LIME else MUTED)
             typeface = display(ctx)
-            setTypeface(display(ctx), Typeface.BOLD)
             gravity = Gravity.CENTER
             background = rounded(
                 if (lime) LIME_DIM else CARD_ALT,
@@ -301,7 +311,6 @@ object Ui {
             letterSpacing = 0.1f
             setTextColor(MUTED)
             typeface = display(ctx)
-            setTypeface(display(ctx), Typeface.BOLD)
             maxLines = 1
             includeFontPadding = false
         }
@@ -313,7 +322,6 @@ object Ui {
             textSize = 13.5f
             setTextColor(color)
             typeface = display(ctx)
-            setTypeface(display(ctx), Typeface.BOLD)
             maxLines = 1
             includeFontPadding = false
             setPadding(0, dp(ctx, 2), 0, 0)
