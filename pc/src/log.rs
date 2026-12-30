@@ -122,15 +122,20 @@ pub fn log_line(level: &str, msg: &str) {
 
 pub fn clear() {
     let dir = data_dir();
-    let _ = fs::remove_file(dir.join(ROTATED_NAME));
+    let path = dir.join("server.log");
+    let rotated = dir.join(ROTATED_NAME);
     if let Some(logger) = LOGGER.get() {
         if let Ok(mut guard) = logger.file.lock() {
-            if let Some(f) = guard.as_mut() {
-                let _ = f.set_len(0);
-                let _ = f.flush();
+            if let Some(f) = guard.take() {
+                let _ = f.sync_data();
+                drop(f);
             }
+            let _ = fs::remove_file(&rotated);
+            let _ = fs::remove_file(&path);
+            *guard = OpenOptions::new().create(true).append(true).open(&path).ok();
             logger.size.store(0, Ordering::Relaxed);
         }
+        log_line("INFO", "log cleared by user");
     }
 }
 

@@ -13,7 +13,26 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 #[derive(Clone, Debug)]
 pub struct DeviceSummary {
     pub has_vb_cable: bool,
+    pub has_cable_input: bool,
+    pub has_cable_output: bool,
+    pub probe_ok: bool,
     pub default_output: String,
+}
+
+impl DeviceSummary {
+    pub fn vb_state(&self) -> &'static str {
+        if !self.probe_ok {
+            "unknown"
+        } else if self.has_cable_input && self.has_cable_output {
+            "ready"
+        } else if self.has_cable_input {
+            "partial"
+        } else if self.has_cable_output {
+            "partial"
+        } else {
+            "missing"
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -49,9 +68,24 @@ fn now_ms() -> u64 {
 }
 
 #[cfg(windows)]
+fn normalize_name(name: &str) -> String {
+    let cleaned: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { ' ' })
+        .collect();
+    cleaned.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[cfg(windows)]
 fn is_vb_cable(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.contains("cable input") || lower.contains("vb-audio virtual cable")
+    let n = normalize_name(name);
+    n.contains("cable input")
+        || n.contains("cable output")
+        || n.contains("vbcable")
+        || n.contains("vb cable")
+        || (n.contains("cable") && n.contains("vb audio"))
+        || (n.contains("cable") && n.contains("virtual"))
 }
 
 #[cfg(windows)]
@@ -64,39 +98,88 @@ fn endpoint_name(dev: &wasapi::Device) -> String {
 }
 
 #[cfg(windows)]
+fn collect_names(col: &wasapi::DeviceCollection, flag: &mut bool, names: &mut Vec<String>) {
+    let count = col.get_nbr_devices().unwrap_or(0);
+    for i in 0..count {
+        if let Ok(dev) = col.get_device_at_index(i) {
+            let name = endpoint_name(&dev);
+            if is_vb_cable(&name) {
+                *flag = true;
+            }
+            names.push(name);
+        }
+    }
+}
+
+#[cfg(windows)]
 pub fn probe_devices_summary_fresh() -> DeviceSummary {
     use wasapi::{DeviceEnumerator, Direction};
     let mut summary = DeviceSummary {
         has_vb_cable: false,
+        has_cable_input: false,
+        has_cable_output: false,
+        probe_ok: false,
         default_output: String::new(),
     };
-    if wasapi::initialize_mta().is_err() {
-        return summary;
+    let hr = wasapi::initialize_mta();
+    if hr.is_err() {
+        log::log_warn(&format!("audio_in probe COM init failed 0x{:08X}", hr.0));
     }
     let Ok(enumerator) = DeviceEnumerator::new() else {
+        log::log_warn("audio_in probe enumerator unavailable");
         return summary;
     };
+    let mut render_names: Vec<String> = Vec::new();
+    let mut capture_names: Vec<String> = Vec::new();
+    if let Ok(col) = enumerator.get_device_collection(Direction::Render) {
+        summary.probe_ok = true;
+        collect_names(&col, &mut summary.has_cable_input, &mut render_names);
+    }
+    if let Ok(col) = enumerator.get_device_collection(Direction::Capture) {
+        summary.probe_ok = true;
+        collect_names(&col, &mut summary.has_cable_output, &mut capture_names);
+    }
     if let Ok(def) = enumerator.get_default_device(Direction::Render) {
         summary.default_output = endpoint_name(&def);
     }
-    if let Ok(col) = enumerator.get_device_collection(Direction::Render) {
-        let count = col.get_nbr_devices().unwrap_or(0);
-        for i in 0..count {
-            if let Ok(dev) = col.get_device_at_index(i) {
-                if is_vb_cable(&endpoint_name(&dev)) {
-                    summary.has_vb_cable = true;
-                    break;
-                }
-            }
-        }
-    }
+    summary.has_vb_cable = summary.has_cable_input;
+    log_probe(&summary, &render_names, &capture_names);
     summary
+}
+
+#[cfg(windows)]
+fn log_probe(summary: &DeviceSummary, render: &[String], capture: &[String]) {
+    static LAST: OnceLock<Mutex<Option<(bool, bool, bool)>>> = OnceLock::new();
+    let key = (
+        summary.has_cable_input,
+        summary.has_cable_output,
+        summary.probe_ok,
+    );
+    let cell = LAST.get_or_init(|| Mutex::new(None));
+    if let Ok(mut guard) = cell.lock() {
+        if *guard == Some(key) {
+            return;
+        }
+        *guard = Some(key);
+    }
+    log::log_info(&format!(
+        "audio_in probe state={} cable_input={} cable_output={} ok={} render=[{}] capture=[{}]",
+        summary.vb_state(),
+        summary.has_cable_input,
+        summary.has_cable_output,
+        summary.probe_ok,
+        render.join(" | "),
+        capture.join(" | ")
+    ));
 }
 
 #[cfg(not(windows))]
 pub fn probe_devices_summary_fresh() -> DeviceSummary {
     DeviceSummary {
         has_vb_cable: false,
+        has_cable_input: false,
+        has_cable_output: false,
+        probe_ok: false,
         default_output: "Non-Windows".to_owned(),
     }
 }

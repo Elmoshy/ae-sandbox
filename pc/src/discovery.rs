@@ -46,6 +46,7 @@ pub fn spawn_discovery_responder(
                                 "udpPort": udp_port,
                                 "version": APP_VERSION,
                                 "hasVbCable": info.has_vb_cable,
+                                "vbState": info.vb_state(),
                                 "defaultOutput": info.default_output,
                             });
                             let bytes = reply.to_string();

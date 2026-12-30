@@ -149,6 +149,7 @@ fn write_status_file(tcp_port: u16, udp_port: u16, running: bool) -> Value {
         "host": discovery::hostname(),
         "defaultOutput": info.default_output,
         "hasVbCable": info.has_vb_cable,
+        "vbState": info.vb_state(),
         "pcVolume": vol,
         "pcMuted": muted,
         "tcpPort": tcp_port,
@@ -293,6 +294,7 @@ fn build_status(
         "phoneAppsActive": audio_in.apps_active(),
         "phoneMicActive": audio_in.mic_active(),
         "hasVbCable": info.has_vb_cable,
+        "vbState": info.vb_state(),
         "defaultOutput": info.default_output,
         "audioInError": audio_in::error(),
         "pcVolume": vol,
@@ -374,6 +376,7 @@ fn handle_client(
         "version": APP_VERSION,
         "streamingPc": false,
         "hasVbCable": info.has_vb_cable,
+        "vbState": info.vb_state(),
         "defaultOutput": info.default_output,
         "pcVolume": vol,
         "pcMuted": muted,
@@ -501,10 +504,12 @@ fn handle_client(
                         }
                         let apps_b = audio_in.apps_cfg.lock().map(|c| c.buffer_ms).unwrap_or(20);
                         save_config(apps_b, buf);
-                        if audio_in::probe_devices_summary().has_vb_cable {
-                            audio_in::set_error(None);
-                        } else {
-                            audio_in::set_error(Some("vbcable_missing".to_owned()));
+                        let vb = audio_in::probe_devices_summary();
+                        match vb.vb_state() {
+                            "ready" => audio_in::set_error(None),
+                            "partial" => audio_in::set_error(Some("vbcable_partial".to_owned())),
+                            "missing" => audio_in::set_error(Some("vbcable_missing".to_owned())),
+                            _ => {}
                         }
                     }
                     _ => {}
@@ -617,10 +622,11 @@ fn run_control_server(stop: Arc<AtomicBool>, tcp_port: u16, udp_port: u16, apps_
 
     let info = audio_in::probe_devices_summary_fresh();
     log::log_info(&format!(
-        "server ready v{APP_VERSION} host={} tcp={tcp_port} udp={udp_port} output=\"{}\" vbcable={}",
+        "server ready v{APP_VERSION} host={} tcp={tcp_port} udp={udp_port} output=\"{}\" vbcable={} state={}",
         discovery::hostname(),
         info.default_output,
-        info.has_vb_cable
+        info.has_vb_cable,
+        info.vb_state()
     ));
     let _ = write_status_file(tcp_port, udp_port, true);
 

@@ -38,6 +38,7 @@ pub fn status_json() -> Value {
     let err = err_cell().lock().ok().and_then(|g| g.clone());
     json!({
         "installed": audio_in::probe_devices_summary().has_vb_cable,
+        "state": audio_in::probe_devices_summary().vb_state(),
         "error": err,
     })
 }
