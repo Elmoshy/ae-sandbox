@@ -73,6 +73,14 @@ fn to_wide_null(text: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
+pub fn open_path_public(path: &PathBuf) {
+    open_path(path);
+}
+
+#[cfg(not(windows))]
+pub fn open_path_public(_path: &PathBuf) {}
+
+#[cfg(windows)]
 fn open_path(path: &PathBuf) {
     let wide = to_wide_null(&path.to_string_lossy());
     unsafe {
@@ -195,7 +203,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                 let log_wide = to_wide_null(&log_str);
                 let _ = AppendMenuW(menu, MF_STRING | MF_GRAYED, MENU_LOG_PATH as usize, PCWSTR(log_wide.as_ptr()));
                 let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_PICTURES as usize, w!("Open Pictures"));
-                let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_LOG as usize, w!("Open log"));
+                let _ = AppendMenuW(menu, MF_STRING, MENU_OPEN_LOG as usize, w!("Live log"));
                 let _ = AppendMenuW(menu, MF_STRING, MENU_STATUS as usize, w!("Status"));
 
                 if guard::safe_mode() {
@@ -282,7 +290,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                         open_path(&dir);
                     }
                     MENU_OPEN_LOG => {
-                        if let Some(st) = TRAY_STATE.get().and_then(|l| l.lock().ok()) {
+                        if crate::loghttp::available() {
+                            open_path_public(&PathBuf::from(format!(
+                                "http://127.0.0.1:{}/",
+                                crate::loghttp::LOG_HTTP_PORT
+                            )));
+                        } else if let Some(st) = TRAY_STATE.get().and_then(|l| l.lock().ok()) {
                             logview::open(&st.log_path);
                         }
                     }

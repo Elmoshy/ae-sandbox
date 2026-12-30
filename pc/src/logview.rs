@@ -64,6 +64,22 @@ fn size_line() -> String {
     )
 }
 
+pub fn notify_window() {
+    #[cfg(windows)]
+    unsafe {
+        on_new_line();
+    }
+}
+
+pub fn open_folder() {
+    #[cfg(windows)]
+    {
+        let dir = log::data_dir();
+        let _ = std::fs::create_dir_all(&dir);
+        crate::tray::open_path_public(&dir);
+    }
+}
+
 pub fn open(log_path: &PathBuf) {
     let _ = LOG_PATH.set(log_path.clone());
     #[cfg(windows)]
@@ -217,25 +233,22 @@ unsafe fn open_window() {
             Some(windows::Win32::Foundation::LPARAM(0)),
         );
     }
-    log::set_notify(Some(on_new_line));
     LOG_FOLLOW.store(true, Ordering::Relaxed);
     reload();
 }
 
 #[cfg(windows)]
-fn on_new_line() {
+unsafe fn on_new_line() {
     let hwnd = LOG_HWND.load(Ordering::Relaxed);
     if hwnd == 0 {
         return;
     }
-    unsafe {
-        let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
-            Some(hwnd_of(hwnd)),
-            WM_APP_LOG,
-            windows::Win32::Foundation::WPARAM(0),
-            windows::Win32::Foundation::LPARAM(0),
-        );
-    }
+    let _ = windows::Win32::UI::WindowsAndMessaging::PostMessageW(
+        Some(hwnd_of(hwnd)),
+        WM_APP_LOG,
+        windows::Win32::Foundation::WPARAM(0),
+        windows::Win32::Foundation::LPARAM(0),
+    );
 }
 
 #[cfg(windows)]
@@ -372,6 +385,7 @@ unsafe fn append_text(text: &str) {
         append_line(edit, trimmed, line_color(trimmed));
     }
     let _ = SendMessageW(edit, WM_SETREDRAW, Some(WPARAM(1)), Some(LPARAM(0)));
+    let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(edit), None, true);
     if LOG_FOLLOW.load(Ordering::Relaxed) {
         scroll_to_end(edit);
     }
@@ -397,6 +411,7 @@ unsafe fn reload() {
         let _ = SendMessageW(edit, WM_SETREDRAW, Some(WPARAM(1)), Some(LPARAM(0)));
         LOG_FOLLOW.store(true, Ordering::Relaxed);
         append_text(&text);
+        let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(edit), None, true);
     }
     LOG_OFFSET.store(text.len() as u64, Ordering::Relaxed);
     refresh_info();
@@ -488,7 +503,6 @@ unsafe extern "system" fn wndproc(
             LRESULT(0)
         }
         WM_DESTROY => {
-            log::set_notify(None);
             let _ = KillTimer(Some(hwnd), TIMER_ID);
             LOG_HWND.store(0, Ordering::Relaxed);
             LOG_EDIT.store(0, Ordering::Relaxed);

@@ -9,6 +9,7 @@ mod discovery;
 mod guard;
 mod keyboard;
 mod log;
+mod loghttp;
 mod logview;
 mod photo;
 mod protocol;
@@ -33,6 +34,11 @@ static ACTIVE_CLIENTS: AtomicUsize = AtomicUsize::new(0);
 static ACTIVE_STREAM_INFO: std::sync::OnceLock<std::sync::Mutex<String>> =
     std::sync::OnceLock::new();
 static MUTEX_HOLDER: std::sync::OnceLock<isize> = std::sync::OnceLock::new();
+
+fn on_log_line(line: &str) {
+    loghttp::push(line);
+    logview::notify_window();
+}
 
 fn update_tray_tooltip(tcp_port: u16) {
     if guard::safe_mode() {
@@ -724,6 +730,7 @@ fn main() {
     }
 
     let log_file = log::init(mirror_console);
+    log::set_notify(Some(on_log_line));
     let exe_path = std::env::current_exe().unwrap_or_default();
 
     if elevated_setup {
@@ -755,6 +762,8 @@ fn main() {
     let server_started = Arc::new(AtomicBool::new(false));
     let server_holder: Arc<std::sync::Mutex<Option<thread::JoinHandle<()>>>> =
         Arc::new(std::sync::Mutex::new(None));
+
+    loghttp::spawn(stop.clone());
 
     if !guard::safe_mode() {
         let stop_srv = stop.clone();
