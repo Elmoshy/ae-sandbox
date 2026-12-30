@@ -32,20 +32,20 @@ object AppState {
     @Volatile var pcMuted: Boolean = false
     @Volatile var phoneGain: Float = 1.0f
 
-    @Volatile var pcRate: Int = 48000
+    @Volatile var pcRate: Int = 24000
     @Volatile var pcChannels: Int = 2
-    @Volatile var pcFrameMs: Int = 5
-    @Volatile var pcBufMs: Int = 30
+    @Volatile var pcFrameMs: Int = 20
+    @Volatile var pcBufMs: Int = 40
 
-    @Volatile var appsRate: Int = 48000
+    @Volatile var appsRate: Int = 24000
     @Volatile var appsChannels: Int = 2
-    @Volatile var appsFrameMs: Int = 5
-    @Volatile var appsBufMs: Int = 20
+    @Volatile var appsFrameMs: Int = 20
+    @Volatile var appsBufMs: Int = 30
 
-    @Volatile var micRate: Int = 16000
+    @Volatile var micRate: Int = 24000
     @Volatile var micChannels: Int = 1
     @Volatile var micFrameMs: Int = 20
-    @Volatile var micBufMs: Int = 20
+    @Volatile var micBufMs: Int = 30
 
     @Volatile var pcExpanded: Boolean = false
     @Volatile var appsExpanded: Boolean = false
@@ -91,20 +91,20 @@ object AppState {
         mutePcWhileStreaming = sp.getBoolean("mutePc", false)
         phoneGain = sp.getFloat("phoneGain", 1.0f)
 
-        pcRate = sp.getInt("pcRate", 48000)
+        pcRate = sp.getInt("pcRate", 24000)
         pcChannels = sp.getInt("pcChannels", 2).coerceIn(1, 2)
-        pcFrameMs = sp.getInt("pcFrameMs", 5)
-        pcBufMs = sp.getInt("pcBufMs", sp.getInt("bufferMs", 30)).coerceIn(20, 150)
+        pcFrameMs = sp.getInt("pcFrameMs", 20)
+        pcBufMs = sp.getInt("pcBufMs", sp.getInt("bufferMs", 40)).coerceIn(20, 150)
 
-        appsRate = sp.getInt("appsRate", 48000)
+        appsRate = sp.getInt("appsRate", 24000)
         appsChannels = sp.getInt("appsChannels", 2).coerceIn(1, 2)
-        appsFrameMs = sp.getInt("appsFrameMs", 5)
-        appsBufMs = sp.getInt("appsBufMs", 20).coerceIn(10, 100)
+        appsFrameMs = sp.getInt("appsFrameMs", 20)
+        appsBufMs = sp.getInt("appsBufMs", 30).coerceIn(10, 100)
 
-        micRate = sp.getInt("micRate", 16000)
+        micRate = sp.getInt("micRate", 24000)
         micChannels = sp.getInt("micChannels", 1).coerceIn(1, 2)
         micFrameMs = sp.getInt("micFrameMs", 20)
-        micBufMs = sp.getInt("micBufMs", 20).coerceIn(10, 100)
+        micBufMs = sp.getInt("micBufMs", 30).coerceIn(10, 100)
 
         pcExpanded = sp.getBoolean("pcExpanded", false)
         appsExpanded = sp.getBoolean("appsExpanded", false)
