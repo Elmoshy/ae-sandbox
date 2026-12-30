@@ -12,6 +12,7 @@ mod log;
 mod logview;
 mod photo;
 mod protocol;
+mod screen;
 mod tray;
 mod vbcable;
 

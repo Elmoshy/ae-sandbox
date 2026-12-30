@@ -186,6 +186,34 @@ fn handle_photo_client(stream: TcpStream, peer: String) {
         send_error(&mut writer, "invalid_header", "invalid header");
         return;
     };
+    let want = meta.get("want").and_then(|v| v.as_str()).unwrap_or("");
+    if want == "screenshot" {
+        match crate::screen::capture_bmp() {
+            Ok((bytes, width, height)) => {
+                send_reply(
+                    &mut writer,
+                    &json!({
+                        "ok": true,
+                        "kind": "screenshot",
+                        "format": "bmp",
+                        "width": width,
+                        "height": height,
+                        "size": bytes.len(),
+                    }),
+                );
+                if writer.write_all(&bytes).is_err() {
+                    log::log_warn(&format!("screenshot send failed peer={peer}"));
+                }
+                let _ = writer.flush();
+                log::log_info(&format!("screenshot sent peer={peer} bytes={}", bytes.len()));
+            }
+            Err(e) => {
+                log::log_error(&format!("screenshot capture failed: {e}"));
+                send_error(&mut writer, "screenshot", &e);
+            }
+        }
+        return;
+    }
     let size = meta.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
     if size == 0 || size > MAX_PHOTO_BYTES {
         log::log_warn(&format!("photo peer {peer} invalid size={size}"));
