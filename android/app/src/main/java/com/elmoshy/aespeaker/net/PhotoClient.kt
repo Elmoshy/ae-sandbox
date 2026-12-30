@@ -10,6 +10,7 @@ import java.io.InputStreamReader
 import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
@@ -38,6 +39,9 @@ object PhotoClient {
         if (total > MAX_PHOTO_BYTES) {
             return UploadResult(false, error = "حجم الصورة أكبر من 50 ميجا")
         }
+        if (host.trim().isEmpty()) {
+            return UploadResult(false, error = "مفيش عنوان للاب، اتصل باللاب الاول")
+        }
         var socket: Socket? = null
         return try {
             val s = Socket()
@@ -46,6 +50,7 @@ object PhotoClient {
             s.connect(InetSocketAddress(host.trim(), Protocol.TCP_PHOTO_PORT), 5000)
             s.soTimeout = 30000
             val out = BufferedOutputStream(s.getOutputStream(), 65536)
+            val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val safeFolder = folder.ifBlank { "Æ SANDBOX" }
             val header = JSONObject().apply {
                 put("folder", safeFolder)
@@ -56,40 +61,77 @@ object PhotoClient {
 
             val buf = ByteArray(65536)
             var sent = 0L
-            FileInputStream(file).use { fis ->
-                while (true) {
-                    val n = fis.read(buf)
-                    if (n <= 0) break
-                    out.write(buf, 0, n)
-                    sent += n
-                    onProgress(sent, total)
+            try {
+                FileInputStream(file).use { fis ->
+                    while (true) {
+                        val n = fis.read(buf)
+                        if (n <= 0) break
+                        out.write(buf, 0, n)
+                        sent += n
+                        onProgress(sent, total)
+                    }
                 }
+                out.flush()
+            } catch (io: java.io.IOException) {
+                val early = readReply(reader, filename, safeFolder)
+                if (early != null) return early
+                throw io
             }
-            out.flush()
 
-            val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
             val line = reader.readLine() ?: return UploadResult(false, error = "مفيش رد من السيرفر")
-            val json = JSONObject(line)
-            if (json.optBoolean("ok", false)) {
-                UploadResult(
-                    ok = true,
-                    path = json.optString("path", ""),
-                    filename = json.optString("filename", filename),
-                    folder = json.optString("folder", safeFolder),
-                )
-            } else {
-                UploadResult(false, error = json.optString("error", "فشل الحفظ على الكمبيوتر"))
-            }
+            parseReply(line, filename, safeFolder)
         } catch (_: ConnectException) {
-            UploadResult(false, error = "تعذر الاتصال بالسيرفر اتأكد إنه شغال على اللاب")
+            UploadResult(false, error = "تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة")
         } catch (_: SocketTimeoutException) {
             UploadResult(false, error = "انتهت مهلة الاتصال باللاب")
         } catch (_: UnknownHostException) {
             UploadResult(false, error = "عنوان IP بتاع اللاب غير صحيح")
+        } catch (_: SocketException) {
+            UploadResult(false, error = "الاتصال باللاب اتقطع أثناء الارسال")
         } catch (t: Throwable) {
             UploadResult(false, error = t.message ?: t.javaClass.simpleName)
         } finally {
             try { socket?.close() } catch (_: Throwable) {}
         }
+    }
+
+    private fun readReply(reader: BufferedReader, filename: String, folder: String): UploadResult? {
+        return try {
+            val line = reader.readLine()
+            if (line.isNullOrBlank()) null else parseReply(line, filename, folder)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun parseReply(line: String, filename: String, folder: String): UploadResult {
+        val json = try {
+            JSONObject(line)
+        } catch (_: Throwable) {
+            return UploadResult(false, error = "رد غير مفهوم من اللاب")
+        }
+        if (json.optBoolean("ok", false)) {
+            return UploadResult(
+                ok = true,
+                path = json.optString("path", ""),
+                filename = json.optString("filename", filename),
+                folder = json.optString("folder", folder),
+            )
+        }
+        return UploadResult(false, error = messageFor(json.optString("code", ""), json.optString("error", "")))
+    }
+
+    private fun messageFor(code: String, detail: String): String = when (code) {
+        "busy" -> "اللاب مشغول باستقبال صورة تانية، جرب تاني بعد لحظة"
+        "header_too_large", "invalid_header" -> "طلب الارسال مش سليم، جرب تاني"
+        "invalid_size" -> "حجم الصورة غير مقبول على اللاب"
+        "mkdir" -> "مش قادر يعمل فولدر الصور على اللاب"
+        "create" -> "مش قادر ينشئ ملف الصورة على اللاب"
+        "truncated" -> "الاتصال اتقطع قبل ما الصورة توصل كاملة"
+        "timeout" -> "اللاب استنى الصورة كتير ووقف الاستقبال"
+        "read" -> "خطأ في استقبال الصورة على اللاب"
+        "write" -> "خطأ في كتابة الصورة على اللاب"
+        "rename" -> "مش قادر يحفظ الصورة في مكانها النهائي"
+        else -> if (detail.isBlank()) "فشل الحفظ على الكمبيوتر" else "فشل الحفظ على الكمبيوتر: $detail"
     }
 }
