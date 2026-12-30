@@ -2,9 +2,12 @@ package com.elmoshy.aespeaker.ui
 
 import com.elmoshy.aespeaker.core.Lang
 
+import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -18,6 +21,9 @@ import android.widget.TextView
 import com.elmoshy.aespeaker.StreamService
 import com.elmoshy.aespeaker.core.AppState
 import com.elmoshy.aespeaker.net.PhotoClient
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -185,11 +191,43 @@ class ControlTab(private val ctx: Context) {
                 if (bmp != null) {
                     shotImage.setImageBitmap(bmp)
                     shotImage.visibility = View.VISIBLE
-                    shotStatus.text = Lang.t("سكرين شوت") + " ${bmp.width}×${bmp.height}"
+                    val saved = saveToGallery(bmp)
+                    shotStatus.text = Lang.t("سكرين شوت") + " ${bmp.width}×${bmp.height}" +
+                        if (saved.isNotBlank()) " · " + Lang.t("اتحفظت في الجاليري") else " · " + Lang.t("مش قادر يحفظها في الجاليري")
                 } else {
                     shotStatus.text = res.error
                 }
             }
+        }
+    }
+
+    private fun saveToGallery(bitmap: android.graphics.Bitmap): String {
+        return try {
+            val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val name = "SANDBOX_shot_$stamp.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Æ SANDBOX")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = ctx.contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: return ""
+            resolver.openOutputStream(uri)?.use { out ->
+                bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+            } ?: return ""
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val done = ContentValues().apply {
+                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, done, null, null)
+            }
+            name
+        } catch (_: Throwable) {
+            ""
         }
     }
 
