@@ -439,6 +439,12 @@ class StreamService : Service() {
         })
     }
 
+    private fun textOf(obj: JSONObject, key: String): String {
+        val value = obj.opt(key) ?: return ""
+        if (value == JSONObject.NULL) return ""
+        return value.toString()
+    }
+
     private fun handleServerMessage(obj: JSONObject) {
         when (obj.optString("t")) {
             "welcome", "status" -> {
@@ -449,11 +455,16 @@ class StreamService : Service() {
                 if (obj.has("mutePcWhileStreaming")) AppState.mutePcWhileStreaming = obj.optBoolean("mutePcWhileStreaming", false)
                 if (obj.has("pcVolume")) AppState.pcVolume = obj.optDouble("pcVolume", 0.7).toFloat()
                 if (obj.has("pcMuted")) AppState.pcMuted = obj.optBoolean("pcMuted", false)
-                val audioInError = obj.optString("audioInError", "")
+                val audioInError = textOf(obj, "audioInError")
                 if (audioInError.isNotEmpty()) {
                     if (AppState.lastAudioInError != audioInError) {
                         AppState.lastAudioInError = audioInError
-                        AppState.showNotice("ثبّت VB-CABLE على الكمبيوتر الأول")
+                        val msg = when (audioInError) {
+                            "vbcable_missing" -> "ثبّت VB-CABLE على الكمبيوتر الأول"
+                            "vbcable_partial" -> "VB-CABLE ناقص على الكمبيوتر: CABLE Input مش موجود"
+                            else -> "خطأ في صوت الكمبيوتر: $audioInError"
+                        }
+                        AppState.showNotice(msg)
                     }
                 } else {
                     AppState.lastAudioInError = null
