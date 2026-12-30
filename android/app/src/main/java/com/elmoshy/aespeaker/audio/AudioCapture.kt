@@ -30,12 +30,12 @@ class AudioCapture(
 ) {
     private val running = AtomicBoolean(false)
     private var worker: Thread? = null
+    @Volatile private var record: AudioRecord? = null
 
     @SuppressLint("MissingPermission")
     fun start() {
         if (!running.compareAndSet(false, true)) return
         worker = thread(name = "ae-v2-cap-$streamId", isDaemon = true) {
-            var record: AudioRecord? = null
             var socket: DatagramSocket? = null
             var err: String? = null
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (_: Throwable) {}
@@ -44,7 +44,7 @@ class AudioCapture(
                 val minBuf = AudioRecord.getMinBufferSize(sampleRate, mask, AudioFormat.ENCODING_PCM_16BIT)
                 val bufSize = max(minBuf, sampleRate * channels * 2 / 25)
 
-                record = if (projection != null) {
+                val built = if (projection != null) {
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                         throw IllegalStateException("App audio capture requires Android 10+")
                     }
@@ -73,10 +73,11 @@ class AudioCapture(
                     )
                 }
 
-                val rec = record ?: throw IllegalStateException("AudioRecord failed to initialize")
+                val rec = built ?: throw IllegalStateException("AudioRecord failed to initialize")
                 if (rec.state != AudioRecord.STATE_INITIALIZED) {
                     throw IllegalStateException("AudioRecord failed to initialize")
                 }
+                record = rec
 
                 socket = DatagramSocket()
                 val addr = InetAddress.getByName(host)
@@ -111,6 +112,7 @@ class AudioCapture(
                 running.set(false)
                 try { record?.stop() } catch (_: Throwable) {}
                 try { record?.release() } catch (_: Throwable) {}
+                record = null
                 try { socket?.close() } catch (_: Throwable) {}
                 onStopped(err)
             }
@@ -119,6 +121,7 @@ class AudioCapture(
 
     fun stop() {
         running.set(false)
+        try { record?.stop() } catch (_: Throwable) {}
         worker?.interrupt()
         worker = null
     }
