@@ -385,7 +385,7 @@ class AudioTab(
             AppState.connected -> {
                 statusText.text = "متصل بـ ${AppState.pcName.ifBlank { AppState.pcHost }}"
                 statusText.setTextColor(Ui.LIME)
-                statsText.text = "Ping: ${AppState.rttMs}ms | Buffer: ${AppState.bufferedMs}ms | المخرج: ${AppState.pcDefaultOutput}"
+                statsText.text = "Ping: ${AppState.rttMs}ms | Buffer: ${AppState.bufferedMs}ms | المخرج: سماعات اللاب"
                 connectBtn.text = "قطع الاتصال"
                 connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
                 connectBtn.setTextColor(Ui.DANGER)
@@ -420,8 +420,9 @@ class AudioTab(
         }
         pcStreamBtn.setTextColor(if (AppState.streamingPc) Ui.DANGER else android.graphics.Color.BLACK)
 
-        if (mutePcSwitch.checked != AppState.mutePcWhileStreaming) {
-            mutePcSwitch.checked = AppState.mutePcWhileStreaming
+        val muteOn = AppState.mutePcWhileStreaming || (AppState.streamingPc && AppState.pcMuted)
+        if (mutePcSwitch.checked != muteOn) {
+            mutePcSwitch.checked = muteOn
         }
 
         appsBtn.text = if (AppState.phoneAppsActive) "إيقاف مشاركة صوت التطبيقات" else "مشاركة صوت التطبيقات للكمبيوتر"

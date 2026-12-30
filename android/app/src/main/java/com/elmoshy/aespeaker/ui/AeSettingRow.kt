@@ -60,9 +60,9 @@ class AeSettingRow(
         }
 
         summaryView = TextView(ctx).apply {
-            textSize = 12f
+            textSize = 13f
             setTextColor(Ui.TEXT)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.semibold(ctx)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.END

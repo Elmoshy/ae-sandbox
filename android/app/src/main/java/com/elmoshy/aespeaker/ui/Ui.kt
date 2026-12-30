@@ -1,6 +1,7 @@
 package com.elmoshy.aespeaker.ui
 
 import android.content.Context
+import com.elmoshy.aespeaker.R
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -28,6 +29,27 @@ object Ui {
     const val DUR_FAST = 120L
     const val DUR_NAV = 150L
     const val DUR_BASE = 180L
+
+    private val fontCache = HashMap<Int, Typeface>()
+
+    fun font(ctx: Context, resId: Int): Typeface {
+        fontCache[resId]?.let { return it }
+        val face = try {
+            ctx.resources.getFont(resId)
+        } catch (_: Throwable) {
+            Typeface.DEFAULT
+        }
+        fontCache[resId] = face
+        return face
+    }
+
+    fun regular(ctx: Context): Typeface = font(ctx, R.font.plex_regular)
+
+    fun semibold(ctx: Context): Typeface = font(ctx, R.font.plex_semibold)
+
+    fun bold(ctx: Context): Typeface = font(ctx, R.font.plex_bold)
+
+    fun display(ctx: Context): Typeface = font(ctx, R.font.space_grotesk)
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
     fun dpf(ctx: Context, v: Float): Float = v * ctx.resources.displayMetrics.density
@@ -58,7 +80,7 @@ object Ui {
             this.text = text
             textSize = sizeSp
             setTextColor(color)
-            if (bold) setTypeface(typeface, Typeface.BOLD)
+            typeface = if (bold) Ui.bold(ctx) else Ui.regular(ctx)
         }
     }
 
@@ -86,9 +108,9 @@ object Ui {
         }
         return TextView(ctx).apply {
             this.text = text
-            textSize = 14f
+            textSize = 15f
             setTextColor(fg)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.bold(ctx)
             gravity = Gravity.CENTER
             minHeight = dp(ctx, TOUCH_MIN)
             background = rounded(fill, stroke, RADIUS_CONTROL, ctx)
@@ -104,9 +126,9 @@ object Ui {
     fun keyChip(ctx: Context, text: String, onClick: () -> Unit): TextView {
         return TextView(ctx).apply {
             this.text = text
-            textSize = 12f
+            textSize = 13f
             setTextColor(TEXT)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.semibold(ctx)
             gravity = Gravity.CENTER
             background = rounded(CARD_ALT, BORDER, 10, ctx)
             val hp = dp(ctx, 12)
@@ -124,9 +146,9 @@ object Ui {
     fun optionChip(ctx: Context, text: String, selected: Boolean, onClick: () -> Unit): TextView {
         return TextView(ctx).apply {
             this.text = text
-            textSize = 12f
+            textSize = 13f
             setTextColor(if (selected) Ui.LIME else Ui.TEXT)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.semibold(ctx)
             gravity = Gravity.CENTER
             background = rounded(if (selected) LIME_DIM else CARD_ALT, if (selected) LIME else BORDER, 10, ctx)
             val hp = dp(ctx, 10)

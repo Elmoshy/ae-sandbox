@@ -53,18 +53,18 @@ class AeSwitch(
 
         val titleView = TextView(ctx).apply {
             text = labelText
-            textSize = 15f
+            textSize = 16f
             setTextColor(Ui.TEXT)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.semibold(ctx)
             layoutParams = LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f)
         }
         addView(titleView)
 
         stateLabel = TextView(ctx).apply {
             text = if (initialChecked) "ON" else "OFF"
-            textSize = 11f
+            textSize = 12f
             setTextColor(if (initialChecked) Ui.LIME else Ui.MUTED)
-            setTypeface(typeface, Typeface.BOLD)
+            typeface = Ui.bold(ctx)
             letterSpacing = 0.08f
             layoutParams = LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 marginEnd = Ui.dp(ctx, 10)

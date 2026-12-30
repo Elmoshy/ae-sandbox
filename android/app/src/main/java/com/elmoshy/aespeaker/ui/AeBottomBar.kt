@@ -133,10 +133,7 @@ class AeBottomBar(
         items.forEachIndexed { i, item ->
             val active = i == idx
             item.container.contentDescription = if (active) "${labels[i]} محدد" else labels[i]
-            item.label.setTypeface(
-                item.label.typeface,
-                if (active) Typeface.BOLD else Typeface.NORMAL,
-            )
+            item.label.typeface = if (active) Ui.bold(context) else Ui.semibold(context)
 
             if (!animate || (i != idx && i != prev)) {
                 val color = if (active) Ui.LIME else Ui.MUTED
