@@ -273,13 +273,26 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
     let out_rate = 48_000u32;
     let buf_ms = buffer_ms.clamp(10, 100);
     let desired = WaveFormat::new(32, 32, SampleType::Float, out_rate as usize, 2, None);
-    let mode = StreamMode::PollingShared {
+    let mut event_handle = None;
+    let events_mode = StreamMode::EventsShared {
         autoconvert: true,
         buffer_duration_hns: (buf_ms as i64) * 10_000,
     };
-    if let Err(e) = client.initialize_client(&desired, Direction::Render, mode, None) {
-        log::log_error(&format!("audio_in render init failed: {e:?}"));
-        return;
+    if client
+        .initialize_client(&desired, Direction::Render, events_mode, None)
+        .is_ok()
+    {
+        event_handle = client.set_get_eventhandle().ok();
+    }
+    if event_handle.is_none() {
+        let polling_mode = StreamMode::PollingShared {
+            autoconvert: true,
+            buffer_duration_hns: (buf_ms as i64) * 10_000,
+        };
+        if let Err(e) = client.initialize_client(&desired, Direction::Render, polling_mode, None) {
+            log::log_error(&format!("audio_in render init failed: {e:?}"));
+            return;
+        }
     }
     let Ok(render) = client.get_audiorenderclient() else {
         return;
@@ -298,6 +311,8 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
         endpoint_name(&device)
     ));
 
+    let mode_label = if event_handle.is_some() { "events" } else { "polling" };
+    log::log_info(&format!("audio_in {label} render mode={mode_label}"));
     let mut src_samples: Vec<f32> = Vec::with_capacity(16384);
     let mut pos: f64 = 0.0;
     let mut src_rate: f64 = 48000.0;
@@ -374,9 +389,14 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
             overflows += 1;
         }
 
+        if let Some(h) = event_handle.as_ref() {
+            let _ = h.wait_for_event(5);
+        }
         let avail = client.get_available_space_in_frames().unwrap_or(0) as usize;
         if avail == 0 {
-            thread::sleep(Duration::from_millis(1));
+            if event_handle.is_none() {
+                thread::sleep(Duration::from_millis(1));
+            }
             continue;
         }
         let needed = avail * 8;
@@ -411,7 +431,9 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
             overflows = 0;
             last_stat = Instant::now();
         }
-        thread::sleep(Duration::from_millis(1));
+        if event_handle.is_none() {
+            thread::sleep(Duration::from_millis(1));
+        }
     }
 
     let _ = client.stop_stream();

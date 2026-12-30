@@ -71,6 +71,7 @@ fn capture_loop(
     let mut payload_buf = vec![0u8; chunk_samples * 2];
     let mut seq: u16 = 0;
 
+    let mut deque: VecDeque<u8> = VecDeque::with_capacity(16384);
     while !stop.load(Ordering::Relaxed) {
         let want_mute = mute_pc.load(Ordering::Relaxed);
         if want_mute && !currently_muted_by_us {
@@ -84,13 +85,13 @@ fn capture_loop(
         let _ = h_event.wait_for_event(100);
 
         loop {
-            let mut deque: VecDeque<u8> = VecDeque::new();
+            deque.clear();
             match capture.read_from_device_to_deque(&mut deque) {
                 Ok(_) => {
                     if deque.is_empty() {
                         break;
                     }
-                    raw_leftover.extend(deque);
+                    raw_leftover.extend(deque.drain(..));
                     let usable = (raw_leftover.len() / 4) * 4;
                     for chunk in raw_leftover[..usable].chunks_exact(4) {
                         src_samples.push(f32::from_le_bytes([
