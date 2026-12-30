@@ -99,3 +99,11 @@ Future optional addition (not implemented in this round): `stream_pc_pause` / `s
 ```json
 {"ok":true,"path":"C:\\Users\\...\\Pictures\\Æ SANDBOX\\SANDBOX_20261229_120000.jpg","filename":"SANDBOX_20261229_120000.jpg","bytes":123456}
 ```
+
+4. On failure the PC replies with one JSON line carrying a stable `code` plus the raw detail in `error`:
+
+```json
+{"ok":false,"code":"timeout","error":"read timeout"}
+```
+
+Codes: `busy`, `header_too_large`, `invalid_header`, `invalid_size`, `mkdir`, `create`, `truncated`, `timeout`, `read`, `write`, `rename`. The phone maps each code to a user message in Arabic.
