@@ -3,6 +3,7 @@ package com.elmoshy.aespeaker.core
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.elmoshy.aespeaker.ui.Ui
 import java.util.concurrent.CopyOnWriteArrayList
 
 data class DiscoveredPc(
@@ -53,6 +54,10 @@ object AppState {
     @Volatile var micExpanded: Boolean = false
     @Volatile var photoFolder: String = "Æ SANDBOX"
     @Volatile var photoAutoSend: Boolean = false
+    @Volatile var themeAmoled: Boolean = true
+    @Volatile var keepScreenOn: Boolean = false
+    @Volatile var autoReconnect: Boolean = false
+    @Volatile var haptics: Boolean = true
 
     @Volatile var rttMs: Int = 0
     @Volatile var bufferedMs: Int = 0
@@ -114,6 +119,12 @@ object AppState {
         micExpanded = sp.getBoolean("micExpanded", false)
         photoFolder = (sp.getString("photoFolder", "Æ SANDBOX") ?: "Æ SANDBOX").ifBlank { "Æ SANDBOX" }
         photoAutoSend = sp.getBoolean("photoAutoSend", false)
+        themeAmoled = sp.getBoolean("themeAmoled", true)
+        keepScreenOn = sp.getBoolean("keepScreenOn", false)
+        autoReconnect = sp.getBoolean("autoReconnect", false)
+        haptics = sp.getBoolean("haptics", true)
+        Ui.hapticsEnabled = haptics
+        Ui.applyTheme(themeAmoled)
     }
 
     fun savePrefs(ctx: Context) {
@@ -139,6 +150,10 @@ object AppState {
             .putBoolean("micExpanded", micExpanded)
             .putString("photoFolder", photoFolder)
             .putBoolean("photoAutoSend", photoAutoSend)
+            .putBoolean("themeAmoled", themeAmoled)
+            .putBoolean("keepScreenOn", keepScreenOn)
+            .putBoolean("autoReconnect", autoReconnect)
+            .putBoolean("haptics", haptics)
             .apply()
     }
 }
