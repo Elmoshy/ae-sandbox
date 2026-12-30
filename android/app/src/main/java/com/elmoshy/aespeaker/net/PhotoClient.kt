@@ -1,11 +1,14 @@
 package com.elmoshy.aespeaker.net
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.elmoshy.aespeaker.core.Protocol
 import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.net.ConnectException
 import java.net.InetSocketAddress
@@ -16,6 +19,8 @@ import java.net.UnknownHostException
 
 object PhotoClient {
     private const val MAX_PHOTO_BYTES = 50L * 1024L * 1024L
+
+    data class ShotResult(val bitmap: Bitmap? = null, val error: String = "")
 
     data class UploadResult(
         val ok: Boolean,
@@ -93,6 +98,68 @@ object PhotoClient {
         } finally {
             try { socket?.close() } catch (_: Throwable) {}
         }
+    }
+
+    fun screenshot(host: String): ShotResult {
+        if (host.trim().isEmpty()) {
+            return ShotResult(error = "مفيش عنوان للاب، اتصل باللاب الاول")
+        }
+        var socket: Socket? = null
+        return try {
+            val s = Socket()
+            socket = s
+            s.tcpNoDelay = true
+            s.connect(InetSocketAddress(host.trim(), Protocol.TCP_PHOTO_PORT), 5000)
+            s.soTimeout = 20000
+            val input = s.getInputStream()
+            val out = s.getOutputStream()
+            out.write("{\"want\":\"screenshot\"}\n".toByteArray(Charsets.UTF_8))
+            out.flush()
+            val line = readRawLine(input)
+            if (line.isBlank()) return ShotResult(error = "مفيش رد من السيرفر")
+            val json = try {
+                JSONObject(line)
+            } catch (_: Throwable) {
+                return ShotResult(error = "رد غير مفهوم من اللاب")
+            }
+            if (!json.optBoolean("ok", false)) {
+                return ShotResult(error = messageFor(json.optString("code", ""), json.optString("error", "")))
+            }
+            val size = json.optInt("size", 0)
+            if (size <= 0) return ShotResult(error = "الصورة وصلت فاضية")
+            val bytes = ByteArray(size)
+            var read = 0
+            while (read < size) {
+                val n = input.read(bytes, read, size - read)
+                if (n <= 0) break
+                read += n
+            }
+            if (read != size) return ShotResult(error = "الصورة وصلت ناقصة")
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, size)
+                ?: return ShotResult(error = "مش قادر أقرا الصورة")
+            ShotResult(bitmap = bmp)
+        } catch (_: ConnectException) {
+            ShotResult(error = "تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة")
+        } catch (_: SocketTimeoutException) {
+            ShotResult(error = "انتهت مهلة السكرين شوت")
+        } catch (_: SocketException) {
+            ShotResult(error = "الاتصال باللاب اتقطع")
+        } catch (t: Throwable) {
+            ShotResult(error = t.message ?: t.javaClass.simpleName)
+        } finally {
+            try { socket?.close() } catch (_: Throwable) {}
+        }
+    }
+
+    private fun readRawLine(input: InputStream): String {
+        val sb = StringBuilder()
+        while (true) {
+            val b = input.read()
+            if (b < 0) break
+            if (b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString()
     }
 
     private fun readReply(reader: BufferedReader, filename: String, folder: String): UploadResult? {
