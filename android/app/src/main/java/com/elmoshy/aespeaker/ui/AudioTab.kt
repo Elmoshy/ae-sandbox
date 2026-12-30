@@ -3,6 +3,7 @@ package com.elmoshy.aespeaker.ui
 import com.elmoshy.aespeaker.core.Lang
 
 import android.content.Context
+import android.graphics.Color
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -14,6 +15,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import com.elmoshy.aespeaker.R
 import com.elmoshy.aespeaker.StreamService
 import com.elmoshy.aespeaker.core.AppState
 import com.elmoshy.aespeaker.net.DiscoveryClient
@@ -21,26 +23,36 @@ import kotlin.concurrent.thread
 
 class AudioTab(
     private val ctx: Context,
+    private val sheet: AeSheet,
     private val onRequestAppsCapture: () -> Unit,
     private val onRequestMicPermission: () -> Unit,
 ) {
     val root: ScrollView
-    private val statusText: TextView
-    private val statsText: TextView
+    private val statusTitle: TextView
+    private val pingPill: TextView
+    private val ipPill: TextView
+    private val bufPill: TextView
     private val ipInput: EditText
     private val connectBtn: TextView
     private val discoveredBox: LinearLayout
+    private val connectedRow: LinearLayout
+    private val offlineBox: LinearLayout
+    private val outputName: TextView
+    private val outputSub: TextView
     private val pcStreamBtn: TextView
-    private val mutePcSwitch: AeSwitch
+    private val muteSwitch: AeSwitch
     private val gainValue: TextView
     private val gainSlider: AeSlider
     private val appsBtn: TextView
     private val micBtn: TextView
+    private val appsSummary: TextView
+    private val micSummary: TextView
     private val vbHint: TextView
-
-    private val pcSettingsRow: AeSettingRow
-    private val appsSettingsRow: AeSettingRow
-    private val micSettingsRow: AeSettingRow
+    private val vbPill: TextView
+    private val meter: AeMeter
+    private val meterText: TextView
+    private val streamTileValue: TextView
+    private val bufTileValue: TextView
 
     private val rates = listOf(16000, 24000, 32000, 44100, 48000)
     private val rateLabels = listOf("16k", "24k", "32k", "44.1k", "48k")
@@ -59,98 +71,222 @@ class AudioTab(
         }
 
         val connCard = Ui.card(ctx)
-        statusText = Ui.label(ctx, Lang.t("غير متصل"), 15f, Ui.TEXT, bold = true)
-        statsText = Ui.label(ctx, Lang.t("اضغط بحث أو اكتب IP الكمبيوتر"), 12f, Ui.MUTED)
-        connCard.addView(statusText)
-        connCard.addView(Ui.spacer(ctx, 4))
-        connCard.addView(statsText)
-        connCard.addView(Ui.spacer(ctx, 10))
+        val connTop = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        connTop.addView(Ui.statusDot(ctx, Ui.MUTED).also { dot = it })
+        statusTitle = Ui.label(ctx, Lang.t("غير متصل"), 14.5f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+        }
+        connTop.addView(statusTitle)
+        pingPill = Ui.pill(ctx, "—", lime = true)
+        connTop.addView(pingPill)
+        connCard.addView(connTop)
 
+        connectedRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 10) }
+        }
+        val addrRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        ipPill = Ui.pill(ctx, "—")
+        bufPill = Ui.pill(ctx, "—")
+        addrRow.addView(ipPill)
+        addrRow.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 7), 1) })
+        addrRow.addView(bufPill)
+        addrRow.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        connectBtn = Ui.smallButton(ctx, Lang.t("اتصال"), hDp = 34) { onConnectClicked() }.apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 104), Ui.dp(ctx, 34))
+        }
+        addrRow.addView(connectBtn)
+        addrRow.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 7), 1) })
+        addrRow.addView(Ui.iconButton(ctx, R.drawable.ic_refresh) { runScan() })
+        connectedRow.addView(addrRow)
+
+        val outTile = Ui.tile(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 9) }
+        }
+        outTile.addView(Ui.iconView(ctx, R.drawable.ic_volume_on, 20, Ui.LIME))
+        val outCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = Ui.dp(ctx, 9)
+            }
+        }
+        outputName = Ui.label(ctx, Lang.t("سماعات اللاب"), 12f, Ui.TEXT, bold = true)
+        outputSub = Ui.label(ctx, "", 9.5f, Ui.MUTED)
+        outCol.addView(outputName)
+        outCol.addView(outputSub)
+        outTile.addView(outCol)
+        connectedRow.addView(outTile)
+        connCard.addView(connectedRow)
+
+        offlineBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 10) }
+        }
         ipInput = EditText(ctx).apply {
             hint = Lang.t("مثال: 192.168.1.3")
             setText(AppState.pcHost)
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
+            textSize = 13f
             background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
             val p = Ui.dp(ctx, 12)
             setPadding(p, p, p, p)
             setSingleLine(true)
-        }
-        connCard.addView(ipInput)
-        connCard.addView(Ui.spacer(ctx, 8))
-
-        val connRow = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
             gravity = Gravity.CENTER_VERTICAL
         }
-        connectBtn = Ui.button(ctx, Lang.t("اتصال"), primary = true) {
-            val svc = StreamService.instance ?: return@button
-            if (AppState.connected) svc.disconnect()
-            else svc.connectTo(ipInput.text.toString())
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginEnd = Ui.dp(ctx, 8)
-            }
+        offlineBox.addView(ipInput)
+        val scanRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 8) }
         }
-        val scanBtn = Ui.button(ctx, Lang.t("بحث تلقائي")) {
-            AppState.showNotice(Lang.t("جاري البحث عن الكمبيوتر في الشبكة..."))
-            thread(name = "ae-scan", isDaemon = true) {
-                val found = DiscoveryClient.scan(1000)
-                AppState.discovered = found
-                if (found.isEmpty()) {
-                    AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
-                } else {
-                    AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
-                }
-            }
-        }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        connRow.addView(connectBtn)
-        connRow.addView(scanBtn)
-        connCard.addView(connRow)
-
+        scanRow.addView(Ui.bigButton(ctx, Lang.t("اتصال"), primary = true, hDp = 40) { onConnectClicked() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(ctx, 40), 1f).apply { marginEnd = Ui.dp(ctx, 8) }
+        })
+        scanRow.addView(Ui.bigButton(ctx, Lang.t("بحث تلقائي"), hDp = 40) { runScan() }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(ctx, 40), 1f)
+        })
+        offlineBox.addView(scanRow)
         discoveredBox = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        connCard.addView(discoveredBox)
+        offlineBox.addView(discoveredBox)
+        connCard.addView(offlineBox)
         body.addView(connCard)
 
-        val pcOutCard = Ui.card(ctx)
-        pcOutCard.addView(Ui.label(ctx, Lang.t("صوت الكمبيوتر → الموبايل"), 15f, Ui.TEXT, bold = true))
-        pcOutCard.addView(Ui.label(ctx, Lang.t("بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE"), 12f, Ui.MUTED))
-        pcOutCard.addView(Ui.spacer(ctx, 10))
+        val mainCard = Ui.card(ctx)
+        mainCard.addView(Ui.eyebrow(ctx, "MASTER DOWNLINK · WASAPI"))
+        mainCard.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 5)) })
+        mainCard.addView(Ui.label(ctx, Lang.t("صوت الكمبيوتر → الموبايل"), 16.5f, Ui.TEXT, bold = true))
+        mainCard.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 3)) })
+        mainCard.addView(Ui.label(ctx, Lang.t("بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE"), 11.5f, Ui.MUTED))
 
-        pcStreamBtn = Ui.button(ctx, Lang.t("تشغيل صوت اللاب على الموبايل"), primary = true) {
-            val svc = StreamService.instance ?: return@button
-            if (AppState.streamingPc) svc.stopPcStream() else svc.startPcStream()
-        }
-        pcOutCard.addView(pcStreamBtn)
-        pcOutCard.addView(Ui.spacer(ctx, 6))
-
-        mutePcSwitch = AeSwitch(ctx, Lang.t("كتم سماعة اللاب أثناء البث"), AppState.mutePcWhileStreaming) { checked ->
-            StreamService.instance?.setMutePcWhileStreaming(checked)
-        }
-        pcOutCard.addView(mutePcSwitch)
-
-        val div = View(ctx).apply {
-            setBackgroundColor(Ui.DIVIDER)
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 1))
-        }
-        pcOutCard.addView(div)
-        pcOutCard.addView(Ui.spacer(ctx, 8))
-
-        val gainHeader = LinearLayout(ctx).apply {
+        val meterRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 11) }
         }
-        gainHeader.addView(Ui.label(ctx, Lang.t("صوت التطبيق على الموبايل"), 12f, Ui.MUTED).apply {
+        meterRow.addView(Ui.pill(ctx, "LIVE UDP", lime = true).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginEnd = Ui.dp(ctx, 10) }
+        })
+        meter = AeMeter(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(ctx, 18), 1f)
+            level = 0f
+        }
+        meterRow.addView(meter)
+        meterText = Ui.mono(ctx, "—", 9.5f, Ui.MUTED).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { marginStart = Ui.dp(ctx, 10) }
+        }
+        meterRow.addView(meterText)
+        mainCard.addView(meterRow)
+
+        pcStreamBtn = Ui.bigButton(ctx, Lang.t("تشغيل صوت اللاب على الموبايل"), primary = true, hDp = 52) {
+            val svc = StreamService.instance ?: return@bigButton
+            if (AppState.streamingPc) svc.stopPcStream() else svc.startPcStream()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 52),
+            ).apply { topMargin = Ui.dp(ctx, 12) }
+        }
+        mainCard.addView(pcStreamBtn)
+
+        val tilesRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 10) }
+        }
+        val bufTile = Ui.tile(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(ctx, 7)
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openBufferSheet() }
+            Ui.pressFeedback(this)
+        }
+        bufTile.addView(tileKeyRow("BUFFER"))
+        bufTileValue = Ui.tileValue(ctx, "—")
+        bufTile.addView(bufTileValue)
+        tilesRow.addView(bufTile)
+
+        val streamTile = Ui.tile(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(ctx, 7)
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openStreamSheet() }
+            Ui.pressFeedback(this)
+        }
+        streamTile.addView(tileKeyRow(Lang.t("البث")))
+        streamTileValue = Ui.tileValue(ctx, "—")
+        streamTile.addView(streamTileValue)
+        tilesRow.addView(streamTile)
+
+        val muteTile = Ui.tile(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.25f)
+        }
+        muteTile.addView(Ui.tileKey(ctx, Lang.t("كتم السماعة")))
+        muteSwitch = AeSwitch(ctx, "", AppState.mutePcWhileStreaming, compact = true, onCheckedChange = { checked ->
+            StreamService.instance?.setMutePcWhileStreaming(checked)
+        }).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 2) }
+        }
+        muteTile.addView(muteSwitch)
+        tilesRow.addView(muteTile)
+        mainCard.addView(tilesRow)
+
+        val gainRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 12) }
+        }
+        gainRow.addView(Ui.label(ctx, Lang.t("صوت التطبيق على الموبايل"), 11.5f, Ui.MUTED).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        gainValue = Ui.label(ctx, "", 22f, Ui.TEXT, bold = true).apply {
-            minWidth = Ui.dp(ctx, 56)
+        gainValue = Ui.mono(ctx, "0%", 17f, Ui.TEXT).apply {
+            minWidth = Ui.dp(ctx, 48)
             gravity = Gravity.END
         }
-        gainHeader.addView(gainValue)
-        pcOutCard.addView(gainHeader)
+        gainRow.addView(gainValue)
+        mainCard.addView(gainRow)
 
         val initialGainPct = (AppState.phoneGain * 100 / 1.5f).toInt().coerceIn(0, 100)
         gainSlider = AeSlider(
@@ -165,55 +301,183 @@ class AudioTab(
         )
         gainSlider.onValueDisplay = { p -> updateGainValue(p) }
         updateGainValue(initialGainPct)
-        pcOutCard.addView(gainSlider)
+        mainCard.addView(gainSlider)
+        body.addView(mainCard)
 
-        pcSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات البث"), AppState.pcExpanded) { open ->
-            AppState.pcExpanded = open
-            AppState.savePrefs(ctx)
+        val phoneCard = Ui.card(ctx)
+        val phoneTop = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
-        pcOutCard.addView(pcSettingsRow)
-        body.addView(pcOutCard)
+        phoneTop.addView(Ui.label(ctx, Lang.t("صوت الموبايل → الكمبيوتر"), 14.5f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+        })
+        vbPill = Ui.pill(ctx, "VB-CABLE", lime = true)
+        phoneTop.addView(vbPill)
+        phoneCard.addView(phoneTop)
 
-        val phoneInCard = Ui.card(ctx)
-        phoneInCard.addView(Ui.label(ctx, Lang.t("صوت الموبايل → الكمبيوتر"), 15f, Ui.TEXT, bold = true))
-        phoneInCard.addView(Ui.label(ctx, Lang.t("صوت التطبيقات يذهب لسماعة اللاب مباشرة بدون كابل افتراضي"), 12f, Ui.MUTED))
-        phoneInCard.addView(Ui.spacer(ctx, 10))
-
-        appsBtn = Ui.button(ctx, Lang.t("مشاركة صوت التطبيقات للكمبيوتر")) {
-            val svc = StreamService.instance ?: return@button
+        val minisRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 11) }
+        }
+        val appsMini = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, 12, ctx)
+            val hp = Ui.dp(ctx, 10)
+            val vp = Ui.dp(ctx, 10)
+            setPadding(hp, vp, hp, vp)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = Ui.dp(ctx, 8)
+            }
+        }
+        val appsHead = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openAppsSheet() }
+            Ui.pressFeedback(this)
+        }
+        appsHead.addView(Ui.label(ctx, Lang.t("إعدادات التطبيقات"), 11.5f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+        })
+        appsHead.addView(Ui.label(ctx, "⌄", 13f, Ui.MUTED))
+        appsMini.addView(appsHead)
+        appsSummary = Ui.mono(ctx, "—", 9.5f, Ui.MUTED)
+        appsMini.addView(appsSummary)
+        appsBtn = Ui.smallButton(ctx, Lang.t("مشاركة صوت التطبيقات"), hDp = 34) {
+            val svc = StreamService.instance ?: return@smallButton
             if (AppState.phoneAppsActive) svc.stopAppsCapture() else onRequestAppsCapture()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 34),
+            ).apply { topMargin = Ui.dp(ctx, 7) }
         }
-        phoneInCard.addView(appsBtn)
-        appsSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات التطبيقات"), AppState.appsExpanded) { open ->
-            AppState.appsExpanded = open
-            AppState.savePrefs(ctx)
-        }
-        phoneInCard.addView(appsSettingsRow)
+        appsMini.addView(appsBtn)
+        minisRow.addView(appsMini)
 
-        phoneInCard.addView(Ui.spacer(ctx, 12))
-        micBtn = Ui.button(ctx, Lang.t("تشغيل مايك الموبايل (VB-CABLE)")) {
-            val svc = StreamService.instance ?: return@button
+        val micMini = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, 12, ctx)
+            val hp = Ui.dp(ctx, 10)
+            val vp = Ui.dp(ctx, 10)
+            setPadding(hp, vp, hp, vp)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val micHead = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { openMicSheet() }
+            Ui.pressFeedback(this)
+        }
+        micHead.addView(Ui.label(ctx, Lang.t("إعدادات المايك"), 11.5f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+        })
+        micHead.addView(Ui.label(ctx, "⌄", 13f, Ui.MUTED))
+        micMini.addView(micHead)
+        micSummary = Ui.mono(ctx, "—", 9.5f, Ui.MUTED)
+        micMini.addView(micSummary)
+        micBtn = Ui.smallButton(ctx, Lang.t("مايك الموبايل (VB-CABLE)"), hDp = 34) {
+            val svc = StreamService.instance ?: return@smallButton
             if (AppState.phoneMicActive) svc.stopMicCapture() else onRequestMicPermission()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 34),
+            ).apply { topMargin = Ui.dp(ctx, 7) }
         }
-        phoneInCard.addView(micBtn)
-        micSettingsRow = AeSettingRow(ctx, Lang.t("إعدادات المايك"), AppState.micExpanded) { open ->
-            AppState.micExpanded = open
-            AppState.savePrefs(ctx)
+        micMini.addView(micBtn)
+        minisRow.addView(micMini)
+        phoneCard.addView(minisRow)
+
+        vbHint = Ui.label(ctx, "", 10f, Ui.MUTED).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 9) }
         }
-        phoneInCard.addView(micSettingsRow)
-        phoneInCard.addView(Ui.spacer(ctx, 6))
-        vbHint = Ui.label(ctx, Lang.t("حالة VB-CABLE للمايك: غير معروفة"), 11f, Ui.MUTED)
-        phoneInCard.addView(vbHint)
-        body.addView(phoneInCard)
+        phoneCard.addView(vbHint)
+        body.addView(phoneCard)
 
         root = ScrollView(ctx).apply {
             setBackgroundColor(Ui.BG)
             addView(body)
         }
-        rebuildChips("pc")
-        rebuildChips("apps")
-        rebuildChips("mic")
         refreshSummary()
+    }
+
+    private lateinit var dot: View
+
+    private fun onConnectClicked() {
+        val svc = StreamService.instance ?: return
+        if (AppState.connected || AppState.reconnecting) svc.disconnect()
+        else svc.connectTo(ipInput.text.toString())
+    }
+
+    private fun runScan() {
+        AppState.showNotice(Lang.t("جاري البحث عن الكمبيوتر في الشبكة..."))
+        thread(name = "ae-scan", isDaemon = true) {
+            val found = DiscoveryClient.scan(1000)
+            AppState.discovered = found
+            if (found.isEmpty()) {
+                AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
+            } else {
+                AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
+            }
+        }
+    }
+
+    private fun tileKeyRow(text: String): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(Ui.tileKey(ctx, text))
+            addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+            addView(Ui.label(ctx, "⌄", 12f, Ui.MUTED))
+        }
+    }
+
+    private fun openStreamSheet() {
+        sheet.show(Lang.t("البث")) { body ->
+            rebuildChips("pc", body)
+        }
+    }
+
+    private fun openBufferSheet() {
+        sheet.show("BUFFER") { body ->
+            body.addView(
+                chipRow("Jitter Buffer (Phone)", pcBufs.map { b -> "${b}ms" to (AppState.pcBufMs == b) }) { i ->
+                    StreamService.instance?.applyPcBuffer(pcBufs[i]) ?: run {
+                        AppState.pcBufMs = pcBufs[i]
+                        AppState.savePrefs(ctx)
+                    }
+                    refreshSummary()
+                    sheet.dismiss()
+                }
+            )
+        }
+    }
+
+    private fun openAppsSheet() {
+        sheet.show(Lang.t("إعدادات التطبيقات")) { body ->
+            rebuildChips("apps", body)
+        }
+    }
+
+    private fun openMicSheet() {
+        sheet.show(Lang.t("إعدادات المايك")) { body ->
+            rebuildChips("mic", body)
+        }
     }
 
     private fun updateGainValue(pct: Int) {
@@ -232,9 +496,11 @@ class AudioTab(
     private fun chLabel(ch: Int): String = if (ch == 1) "Mono" else "Stereo"
 
     private fun refreshSummary() {
-        pcSettingsRow.setSummary("${rateLabel(AppState.pcRate)} · ${chLabel(AppState.pcChannels)} · ${AppState.pcFrameMs}ms · ${AppState.pcBufMs}ms")
-        appsSettingsRow.setSummary("${rateLabel(AppState.appsRate)} · ${chLabel(AppState.appsChannels)} · ${AppState.appsFrameMs}ms · ${AppState.appsBufMs}ms")
-        micSettingsRow.setSummary("${rateLabel(AppState.micRate)} · ${chLabel(AppState.micChannels)} · ${AppState.micFrameMs}ms · ${AppState.micBufMs}ms")
+        val pc = "${rateLabel(AppState.pcRate)} · ${chLabel(AppState.pcChannels)}"
+        streamTileValue.text = pc
+        bufTileValue.text = "${AppState.pcBufMs}ms"
+        appsSummary.text = "${rateLabel(AppState.appsRate)} · ${chLabel(AppState.appsChannels)} · ${AppState.appsFrameMs}ms"
+        micSummary.text = "${rateLabel(AppState.micRate)} · ${chLabel(AppState.micChannels)} · ${AppState.micFrameMs}ms"
     }
 
     private fun chipRow(title: String, options: List<Pair<String, Boolean>>, onPick: (Int) -> Unit): LinearLayout {
@@ -259,17 +525,16 @@ class AudioTab(
         return wrap
     }
 
-    private fun rebuildChips(direction: String) {
+    private fun rebuildChips(direction: String, box: LinearLayout) {
         when (direction) {
             "pc" -> {
-                val box = pcSettingsRow.body
                 box.removeAllViews()
                 box.addView(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.pcRate == r) }) { i ->
                         AppState.pcRate = rates[i]
                         AppState.savePrefs(ctx)
                         refreshSummary()
-                        rebuildChips("pc")
+                        rebuildChips("pc", box)
                     }
                 )
                 box.addView(
@@ -277,7 +542,7 @@ class AudioTab(
                         AppState.pcChannels = chs[i]
                         AppState.savePrefs(ctx)
                         refreshSummary()
-                        rebuildChips("pc")
+                        rebuildChips("pc", box)
                     }
                 )
                 box.addView(
@@ -285,7 +550,7 @@ class AudioTab(
                         AppState.pcFrameMs = pcFrames[i]
                         AppState.savePrefs(ctx)
                         refreshSummary()
-                        rebuildChips("pc")
+                        rebuildChips("pc", box)
                     }
                 )
                 box.addView(
@@ -295,12 +560,11 @@ class AudioTab(
                             AppState.savePrefs(ctx)
                         }
                         refreshSummary()
-                        rebuildChips("pc")
+                        rebuildChips("pc", box)
                     }
                 )
             }
             "apps" -> {
-                val box = appsSettingsRow.body
                 box.removeAllViews()
                 box.addView(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.appsRate == r) }) { i ->
@@ -308,7 +572,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
                         refreshSummary()
-                        rebuildChips("apps")
+                        rebuildChips("apps", box)
                     }
                 )
                 box.addView(
@@ -317,7 +581,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
                         refreshSummary()
-                        rebuildChips("apps")
+                        rebuildChips("apps", box)
                     }
                 )
                 box.addView(
@@ -326,7 +590,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
                         refreshSummary()
-                        rebuildChips("apps")
+                        rebuildChips("apps", box)
                     }
                 )
                 box.addView(
@@ -335,12 +599,11 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
                         refreshSummary()
-                        rebuildChips("apps")
+                        rebuildChips("apps", box)
                     }
                 )
             }
             "mic" -> {
-                val box = micSettingsRow.body
                 box.removeAllViews()
                 box.addView(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.micRate == r) }) { i ->
@@ -348,7 +611,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
                         refreshSummary()
-                        rebuildChips("mic")
+                        rebuildChips("mic", box)
                     }
                 )
                 box.addView(
@@ -357,7 +620,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
                         refreshSummary()
-                        rebuildChips("mic")
+                        rebuildChips("mic", box)
                     }
                 )
                 box.addView(
@@ -366,7 +629,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
                         refreshSummary()
-                        rebuildChips("mic")
+                        rebuildChips("mic", box)
                     }
                 )
                 box.addView(
@@ -375,7 +638,7 @@ class AudioTab(
                         AppState.savePrefs(ctx)
                         StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
                         refreshSummary()
-                        rebuildChips("mic")
+                        rebuildChips("mic", box)
                     }
                 )
             }
@@ -383,30 +646,43 @@ class AudioTab(
     }
 
     fun render() {
+        val connected = AppState.connected || AppState.reconnecting
+        connectedRow.visibility = if (connected) View.VISIBLE else View.GONE
+        offlineBox.visibility = if (connected) View.GONE else View.VISIBLE
+
         when {
             AppState.connected -> {
-                statusText.text = Lang.t("متصل بـ") + " ${AppState.pcName.ifBlank { AppState.pcHost }}"
-                statusText.setTextColor(Ui.LIME)
-                statsText.text = "Ping: ${AppState.rttMs}ms | Buffer: ${AppState.bufferedMs}ms | " + Lang.t("المخرج: سماعات اللاب")
+                statusTitle.text = Lang.t("متصل بـ") + " " + AppState.pcName.ifBlank { AppState.pcHost }
+                statusTitle.setTextColor(Ui.TEXT)
+                dot.background = Ui.rounded(Ui.LIME, Ui.LIME, 99, ctx)
+                pingPill.text = if (AppState.rttMs > 0) "${AppState.rttMs}ms" else "—"
+                pingPill.visibility = View.VISIBLE
+                ipPill.text = AppState.pcHost
+                bufPill.text = "BUFFER ${AppState.pcBufMs}ms"
+                outputName.text = AppState.pcDefaultOutput.ifBlank { Lang.t("سماعات اللاب") }
+                outputSub.text = Lang.t("المخرج الحالي")
                 connectBtn.text = Lang.t("قطع الاتصال")
-                connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
+                connectBtn.background = Ui.rounded(Color.parseColor("#2A1213"), Color.parseColor("#4A1E20"), 11, ctx)
                 connectBtn.setTextColor(Ui.DANGER)
             }
             AppState.reconnecting -> {
-                statusText.text = Lang.t("جاري إعادة الاتصال...")
-                statusText.setTextColor(Ui.MUTED)
-                statsText.text = Lang.t("محاولة الاتصال بـ") + " ${AppState.pcHost}"
+                statusTitle.text = Lang.t("جاري إعادة الاتصال...")
+                statusTitle.setTextColor(Ui.MUTED)
+                dot.background = Ui.rounded(Color.parseColor("#FFB020"), Color.parseColor("#FFB020"), 99, ctx)
+                pingPill.visibility = View.GONE
+                ipPill.text = AppState.pcHost
+                bufPill.text = "BUFFER ${AppState.pcBufMs}ms"
+                outputName.text = AppState.pcDefaultOutput.ifBlank { Lang.t("سماعات اللاب") }
+                outputSub.text = Lang.t("المخرج الحالي")
                 connectBtn.text = Lang.t("إلغاء")
-                connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
+                connectBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, 11, ctx)
                 connectBtn.setTextColor(Ui.DANGER)
             }
             else -> {
-                statusText.text = Lang.t("غير متصل")
-                statusText.setTextColor(Ui.TEXT)
-                statsText.text = Lang.t("اضغط بحث تلقائي أو اكتب IP الكمبيوتر")
-                connectBtn.text = Lang.t("اتصال")
-                connectBtn.background = Ui.rounded(Ui.LIME, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
-                connectBtn.setTextColor(android.graphics.Color.BLACK)
+                statusTitle.text = Lang.t("غير متصل")
+                statusTitle.setTextColor(Ui.TEXT)
+                dot.background = Ui.rounded(Ui.MUTED, Ui.MUTED, 99, ctx)
+                pingPill.visibility = View.GONE
             }
         }
 
@@ -416,20 +692,29 @@ class AudioTab(
 
         pcStreamBtn.text = if (AppState.streamingPc) Lang.t("إيقاف بث صوت اللاب") else Lang.t("تشغيل صوت اللاب على الموبايل")
         pcStreamBtn.background = if (AppState.streamingPc) {
-            Ui.rounded(android.graphics.Color.parseColor("#301414"), android.graphics.Color.parseColor("#5C2323"), Ui.RADIUS_CONTROL, ctx)
+            Ui.rounded(Color.parseColor("#2A1213"), Color.parseColor("#4A1E20"), Ui.RADIUS_CONTROL, ctx)
         } else {
             Ui.rounded(Ui.LIME, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
         }
-        pcStreamBtn.setTextColor(if (AppState.streamingPc) Ui.DANGER else android.graphics.Color.BLACK)
+        pcStreamBtn.setTextColor(if (AppState.streamingPc) Ui.DANGER else Color.BLACK)
 
         val muteOn = AppState.mutePcWhileStreaming || (AppState.streamingPc && AppState.pcMuted)
-        if (mutePcSwitch.checked != muteOn) {
-            mutePcSwitch.checked = muteOn
+        if (muteSwitch.checked != muteOn) {
+            muteSwitch.checked = muteOn
         }
 
-        appsBtn.text = if (AppState.phoneAppsActive) Lang.t("إيقاف مشاركة صوت التطبيقات") else Lang.t("مشاركة صوت التطبيقات للكمبيوتر")
-        micBtn.text = if (AppState.phoneMicActive) Lang.t("إيقاف مايك الموبايل") else Lang.t("تشغيل مايك الموبايل (VB-CABLE)")
+        if (AppState.streamingPc && AppState.pcBufMs > 0) {
+            meter.level = (AppState.bufferedMs.toFloat() / AppState.pcBufMs.toFloat()).coerceIn(0f, 1f)
+            meterText.text = "${AppState.bufferedMs}ms / ${AppState.pcBufMs}ms"
+        } else {
+            meter.level = 0f
+            meterText.text = if (AppState.streamingPc) "0ms" else "—"
+        }
+
+        appsBtn.text = if (AppState.phoneAppsActive) Lang.t("إيقاف مشاركة صوت التطبيقات") else Lang.t("مشاركة صوت التطبيقات")
+        micBtn.text = if (AppState.phoneMicActive) Lang.t("إيقاف مايك الموبايل") else Lang.t("مايك الموبايل (VB-CABLE)")
         vbHint.text = if (AppState.hasVbCable) Lang.t("VB-CABLE مثبت (المايك يعمل منفصلا عن السماعة)") else Lang.t("VB-CABLE غير مثبت (صوت التطبيقات واللاب يعملان بدونه)")
+        vbPill.text = if (AppState.hasVbCable) "VB-CABLE ✓" else "VB-CABLE —"
         refreshSummary()
 
         discoveredBox.removeAllViews()

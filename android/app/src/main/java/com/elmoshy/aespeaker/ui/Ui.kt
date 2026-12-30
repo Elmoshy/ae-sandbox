@@ -8,16 +8,43 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 
 object Ui {
-    val BG = Color.parseColor("#000000")
-    val CARD = Color.parseColor("#111315")
-    val CARD_ALT = Color.parseColor("#191D20")
-    val BORDER = Color.parseColor("#262B30")
-    val DIVIDER = Color.parseColor("#1A1E22")
-    val TRACK_OFF = Color.parseColor("#262B30")
+    var BG = Color.parseColor("#000000")
+        private set
+    var CARD = Color.parseColor("#111315")
+        private set
+    var CARD_ALT = Color.parseColor("#191D20")
+        private set
+    var BORDER = Color.parseColor("#262B30")
+        private set
+    var DIVIDER = Color.parseColor("#1A1E22")
+        private set
+    var TRACK_OFF = Color.parseColor("#262B30")
+        private set
+
+    var hapticsEnabled: Boolean = true
+
+    fun applyTheme(amoled: Boolean) {
+        if (amoled) {
+            BG = Color.parseColor("#000000")
+            CARD = Color.parseColor("#0A0C0D")
+            CARD_ALT = Color.parseColor("#14171A")
+            BORDER = Color.parseColor("#23282C")
+            DIVIDER = Color.parseColor("#171B1E")
+            TRACK_OFF = Color.parseColor("#23282C")
+        } else {
+            BG = Color.parseColor("#0B0D0F")
+            CARD = Color.parseColor("#14181B")
+            CARD_ALT = Color.parseColor("#1C2126")
+            BORDER = Color.parseColor("#2A3138")
+            DIVIDER = Color.parseColor("#1E2429")
+            TRACK_OFF = Color.parseColor("#2A3138")
+        }
+    }
     val LIME = Color.parseColor("#B6FF3B")
     val LIME_DIM = Color.parseColor("#1E2B0A")
     val TEXT = Color.parseColor("#F5F7F8")
@@ -54,6 +81,9 @@ object Ui {
 
     fun pressFeedback(view: View) {
         view.setOnTouchListener { v, event ->
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && hapticsEnabled) {
+                v.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            }
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> v.animate()
                     .scaleX(0.975f)
@@ -191,6 +221,220 @@ object Ui {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 dp(ctx, hDp)
             )
+        }
+    }
+
+    fun hairline(ctx: Context, insetDp: Int = 0): View {
+        return View(ctx).apply {
+            setBackgroundColor(DIVIDER)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, 1)
+            ).apply {
+                if (insetDp != 0) {
+                    marginStart = dp(ctx, insetDp)
+                    marginEnd = dp(ctx, insetDp)
+                }
+            }
+        }
+    }
+
+    fun eyebrow(ctx: Context, text: String): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 8.5f
+            letterSpacing = 0.18f
+            setTextColor(MUTED)
+            typeface = display(ctx)
+            maxLines = 1
+            includeFontPadding = false
+        }
+    }
+
+    fun mono(ctx: Context, text: String, sizeSp: Float, color: Int = TEXT): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = sizeSp
+            setTextColor(color)
+            typeface = display(ctx)
+            setTypeface(display(ctx), Typeface.BOLD)
+            includeFontPadding = false
+            maxLines = 1
+        }
+    }
+
+    fun pill(ctx: Context, text: String, lime: Boolean = false): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 9.5f
+            letterSpacing = 0.06f
+            setTextColor(if (lime) LIME else MUTED)
+            typeface = display(ctx)
+            setTypeface(display(ctx), Typeface.BOLD)
+            gravity = Gravity.CENTER
+            background = rounded(
+                if (lime) LIME_DIM else CARD_ALT,
+                if (lime) Color.parseColor("#2E4410") else BORDER,
+                6,
+                ctx
+            )
+            val hp = dp(ctx, 7)
+            setPadding(hp, dp(ctx, 3), hp, dp(ctx, 3))
+            includeFontPadding = false
+        }
+    }
+
+    fun tile(ctx: Context): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(CARD_ALT, BORDER, 12, ctx)
+            val hp = dp(ctx, 10)
+            val vp = dp(ctx, 8)
+            setPadding(hp, vp, hp, vp)
+        }
+    }
+
+    fun tileKey(ctx: Context, text: String): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 8.5f
+            letterSpacing = 0.1f
+            setTextColor(MUTED)
+            typeface = display(ctx)
+            setTypeface(display(ctx), Typeface.BOLD)
+            maxLines = 1
+            includeFontPadding = false
+        }
+    }
+
+    fun tileValue(ctx: Context, text: String, color: Int = TEXT): TextView {
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 13.5f
+            setTextColor(color)
+            typeface = display(ctx)
+            setTypeface(display(ctx), Typeface.BOLD)
+            maxLines = 1
+            includeFontPadding = false
+            setPadding(0, dp(ctx, 2), 0, 0)
+        }
+    }
+
+    fun iconView(ctx: Context, resId: Int, sizeDp: Int, tint: Int = MUTED): ImageView {
+        return ImageView(ctx).apply {
+            setImageResource(resId)
+            setColorFilter(tint)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
+        }
+    }
+
+    fun iconButton(ctx: Context, resId: Int, wDp: Int = 38, hDp: Int = 34, onClick: () -> Unit): LinearLayout {
+        return LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = rounded(CARD_ALT, BORDER, 11, ctx)
+            layoutParams = LinearLayout.LayoutParams(dp(ctx, wDp), dp(ctx, hDp))
+            addView(iconView(ctx, resId, 18, MUTED))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            pressFeedback(this)
+        }
+    }
+
+    fun smallButton(
+        ctx: Context,
+        text: String,
+        lime: Boolean = false,
+        danger: Boolean = false,
+        hDp: Int = 34,
+        onClick: () -> Unit,
+    ): TextView {
+        val fill = when {
+            danger -> Color.parseColor("#2A1213")
+            lime -> LIME_DIM
+            else -> CARD_ALT
+        }
+        val stroke = when {
+            danger -> Color.parseColor("#4A1E20")
+            lime -> LIME
+            else -> BORDER
+        }
+        val fg = when {
+            danger -> DANGER
+            lime -> LIME
+            else -> TEXT
+        }
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = 12f
+            setTextColor(fg)
+            typeface = semibold(ctx)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = rounded(fill, stroke, 11, ctx)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, hDp)
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            pressFeedback(this)
+        }
+    }
+
+    fun bigButton(
+        ctx: Context,
+        text: String,
+        primary: Boolean = false,
+        danger: Boolean = false,
+        lime: Boolean = false,
+        hDp: Int = 44,
+        onClick: () -> Unit,
+    ): TextView {
+        val fill = when {
+            danger -> Color.parseColor("#2A1213")
+            primary -> LIME
+            lime -> LIME_DIM
+            else -> CARD_ALT
+        }
+        val stroke = when {
+            danger -> Color.parseColor("#4A1E20")
+            primary -> LIME
+            lime -> LIME
+            else -> BORDER
+        }
+        val fg = when {
+            danger -> DANGER
+            primary -> Color.BLACK
+            lime -> LIME
+            else -> TEXT
+        }
+        return TextView(ctx).apply {
+            this.text = text
+            textSize = if (primary && hDp >= 50) 15f else 13.5f
+            setTextColor(fg)
+            typeface = bold(ctx)
+            gravity = Gravity.CENTER
+            maxLines = 1
+            background = rounded(fill, stroke, RADIUS_CONTROL, ctx)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(ctx, hDp)
+            )
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { onClick() }
+            pressFeedback(this)
+        }
+    }
+
+    fun statusDot(ctx: Context, color: Int): View {
+        return View(ctx).apply {
+            val s = dp(ctx, 7)
+            layoutParams = LinearLayout.LayoutParams(s, s).apply { marginEnd = dp(ctx, 7) }
+            background = rounded(color, color, 99, ctx)
         }
     }
 }

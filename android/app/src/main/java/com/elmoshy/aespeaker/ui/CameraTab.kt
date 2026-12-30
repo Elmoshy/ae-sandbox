@@ -58,11 +58,24 @@ class CameraTab(
         }
 
         val heroCard = Ui.card(ctx)
-        heroCard.addView(Ui.label(ctx, Lang.t("كاميرا فورية ← صور اللاب"), 16f, Ui.TEXT, bold = true))
-        heroCard.addView(Ui.spacer(ctx, 4))
-        statusLabel = Ui.label(ctx, Lang.t("جاهز للتصوير والارسال المباشر"), 12f, Ui.MUTED)
+        val heroTop = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        heroTop.addView(Ui.label(ctx, Lang.t("كاميرا فورية ← صور اللاب"), 16.5f, Ui.TEXT, bold = true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+        })
+        metaLabel = Ui.mono(ctx, "", 9.5f, Ui.MUTED)
+        heroTop.addView(metaLabel)
+        heroCard.addView(heroTop)
+        statusLabel = Ui.label(ctx, Lang.t("جاهز للتصوير والارسال المباشر"), 11.5f, Ui.MUTED).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 5) }
+        }
         heroCard.addView(statusLabel)
-        heroCard.addView(Ui.spacer(ctx, 12))
 
         val previewWrap = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -71,8 +84,8 @@ class CameraTab(
             clipToOutline = true
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(ctx, 260),
-            )
+                Ui.dp(ctx, 206),
+            ).apply { topMargin = Ui.dp(ctx, 11) }
         }
         emptyPreview = Ui.label(ctx, Lang.t("الصورة هتظهر هنا للمعاينة قبل الارسال"), 13f, Ui.MUTED).apply {
             gravity = Gravity.CENTER
@@ -92,11 +105,6 @@ class CameraTab(
         heroCard.addView(previewWrap)
         heroCard.addView(Ui.spacer(ctx, 8))
 
-        metaLabel = Ui.label(ctx, "", 11f, Ui.MUTED).apply {
-            visibility = View.GONE
-        }
-        heroCard.addView(metaLabel)
-
         progressBar = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             progress = 0
@@ -112,51 +120,83 @@ class CameraTab(
         heroCard.addView(progressBar)
         heroCard.addView(Ui.spacer(ctx, 8))
 
-        captureBtn = Ui.button(ctx, Lang.t("التقاط صورة"), primary = true) {
-            if (!uploading) onTakePhoto()
+        val actionRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 44),
+            ).apply { topMargin = Ui.dp(ctx, 10) }
         }
-        heroCard.addView(captureBtn)
-        heroCard.addView(Ui.spacer(ctx, 8))
+        captureBtn = Ui.bigButton(ctx, Lang.t("التقاط صورة"), primary = true, hDp = 44) {
+            if (!uploading) onTakePhoto()
+        }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(ctx, 44), 1.1f).apply { marginEnd = Ui.dp(ctx, 7) }
+        }
+        actionRow.addView(captureBtn)
 
-        sendBtn = Ui.button(ctx, Lang.t("تاكيد وارسال للاب الان")) {
+        sendBtn = Ui.bigButton(ctx, Lang.t("تاكيد وارسال"), lime = true, hDp = 44) {
             sendPending()
         }.apply {
             visibility = View.GONE
-            background = Ui.rounded(Ui.LIME_DIM, Ui.LIME, Ui.RADIUS_CONTROL, ctx)
-            setTextColor(Ui.LIME)
+            layoutParams = LinearLayout.LayoutParams(0, Ui.dp(ctx, 44), 1f).apply { marginEnd = Ui.dp(ctx, 7) }
         }
-        heroCard.addView(sendBtn)
-        heroCard.addView(Ui.spacer(ctx, 6))
+        actionRow.addView(sendBtn)
 
-        discardBtn = Ui.button(ctx, Lang.t("مسح الصورة")) {
+        discardBtn = Ui.bigButton(ctx, Lang.t("مسح"), danger = true, hDp = 44) {
             if (!uploading) clearPending(deleteFile = true)
         }.apply {
             visibility = View.GONE
-            background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
-            setTextColor(Ui.DANGER)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                Ui.dp(ctx, 44),
+            )
+            minWidth = Ui.dp(ctx, 62)
         }
-        heroCard.addView(discardBtn)
-        heroCard.addView(Ui.spacer(ctx, 8))
+        actionRow.addView(discardBtn)
+        heroCard.addView(actionRow)
 
-        lastSavedLabel = Ui.label(ctx, "", 11f, Ui.MUTED)
+        lastSavedLabel = Ui.mono(ctx, "", 9.5f, Ui.MUTED).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 9) }
+            maxLines = 1
+        }
         heroCard.addView(lastSavedLabel)
         body.addView(heroCard)
 
         val settingsCard = Ui.card(ctx)
-        settingsCard.addView(Ui.label(ctx, Lang.t("اعدادات الحفظ على اللاب"), 15f, Ui.TEXT, bold = true))
-        settingsCard.addView(Ui.spacer(ctx, 6))
-        settingsCard.addView(Ui.label(ctx, Lang.t("اسم الفولدر جوه Pictures (لو مش موجود بيتعمل لوحده)"), 12f, Ui.MUTED))
-        settingsCard.addView(Ui.spacer(ctx, 8))
+        settingsCard.addView(Ui.label(ctx, Lang.t("اعدادات الحفظ على اللاب"), 14.5f, Ui.TEXT, bold = true))
+        val folderRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 10) }
+        }
+        folderRow.addView(Ui.pill(ctx, "Pictures/"))
+        folderRow.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        folderRow.addView(Ui.label(ctx, Lang.t("اسم الفولدر جوه Pictures (لو مش موجود بيتعمل لوحده)"), 9.5f, Ui.MUTED).apply {
+            maxLines = 1
+        })
+        settingsCard.addView(folderRow)
 
         folderInput = EditText(ctx).apply {
             hint = "Æ SANDBOX"
             setText(AppState.photoFolder)
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
+            textSize = 13f
             background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
             val p = Ui.dp(ctx, 12)
             setPadding(p, p, p, p)
             setSingleLine(true)
+            textDirection = android.view.View.TEXT_DIRECTION_LTR
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 8) }
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
@@ -168,7 +208,12 @@ class CameraTab(
             })
         }
         settingsCard.addView(folderInput)
-        settingsCard.addView(Ui.spacer(ctx, 8))
+        settingsCard.addView(Ui.hairline(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                Ui.dp(ctx, 1),
+            ).apply { topMargin = Ui.dp(ctx, 11) }
+        })
 
         autoSwitch = AeSwitch(ctx, Lang.t("ارسال تلقائي فور التصوير"), AppState.photoAutoSend) { on ->
             AppState.photoAutoSend = on
@@ -252,10 +297,10 @@ class CameraTab(
 
     fun onPhotoCaptured(file: File) {
         pendingFile = file
-        metaLabel.text = Lang.t("الحجم") + ": ${formatSize(file.length())}"
+        metaLabel.text = formatSize(file.length())
         metaLabel.visibility = View.VISIBLE
         sendBtn.visibility = View.VISIBLE
-        sendBtn.text = Lang.t("تاكيد وارسال للاب الان")
+        sendBtn.text = Lang.t("تاكيد وارسال")
         discardBtn.visibility = View.VISIBLE
         captureBtn.text = Lang.t("اعادة تصوير")
         captureBtn.background = Ui.rounded(Ui.CARD_ALT, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)

@@ -6,9 +6,10 @@ import android.content.Context
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.widget.EditText
-import android.widget.HorizontalScrollView
+import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.elmoshy.aespeaker.StreamService
@@ -35,46 +36,80 @@ class KeyboardTab(private val ctx: Context) {
         }
 
         val info = Ui.card(ctx)
-        info.addView(Ui.label(ctx, Lang.t("الكيبورد المباشر (Live)"), 15f, Ui.TEXT, bold = true))
-        info.addView(Ui.spacer(ctx, 4))
-        statusLine = Ui.label(ctx, Lang.t("غير متصل"), 12f, Ui.MUTED)
+        val infoRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        infoRow.addView(Ui.pill(ctx, "HID LIVE", lime = true))
+        infoRow.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        infoRow.addView(Ui.label(ctx, Lang.t("الكيبورد المباشر (Live)"), 14.5f, Ui.TEXT, bold = true).apply {
+            maxLines = 1
+        })
+        info.addView(infoRow)
+        statusLine = Ui.label(ctx, Lang.t("غير متصل"), 11f, Ui.MUTED, bold = true).apply {
+            gravity = Gravity.END
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = Ui.dp(ctx, 7) }
+        }
         info.addView(statusLine)
         root.addView(info)
 
-        val strip = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        val chipCard = Ui.card(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { bottomMargin = Ui.dp(ctx, 12) }
+        }
         val keys = listOf(
             "Enter" to { StreamService.instance?.sendNamedKey("enter") },
             "⌫" to { StreamService.instance?.sendKeyBack(1) },
             "Tab" to { StreamService.instance?.sendNamedKey("tab") },
             "Esc" to { StreamService.instance?.sendNamedKey("esc") },
             "Space" to { StreamService.instance?.sendNamedKey("space") },
-            "←" to { StreamService.instance?.sendNamedKey("left") },
-            "↑" to { StreamService.instance?.sendNamedKey("up") },
-            "↓" to { StreamService.instance?.sendNamedKey("down") },
-            "→" to { StreamService.instance?.sendNamedKey("right") },
             "Ctrl+A" to { StreamService.instance?.sendCombo("ctrl+a") },
             "Ctrl+C" to { StreamService.instance?.sendCombo("ctrl+c") },
             "Ctrl+V" to { StreamService.instance?.sendCombo("ctrl+v") },
             "Ctrl+Z" to { StreamService.instance?.sendCombo("ctrl+z") },
             "Alt+Tab" to { StreamService.instance?.sendCombo("alt+tab") },
+            "←" to { StreamService.instance?.sendNamedKey("left") },
+            "↑" to { StreamService.instance?.sendNamedKey("up") },
+            "↓" to { StreamService.instance?.sendNamedKey("down") },
+            "→" to { StreamService.instance?.sendNamedKey("right") },
         )
-        for ((label, action) in keys) {
-            strip.addView(Ui.keyChip(ctx, label) { action() })
+        val grid = GridLayout(ctx).apply {
+            columnCount = 5
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+            )
         }
-        val stripScroll = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            addView(strip)
+        val gap = Ui.dp(ctx, 6)
+        keys.forEachIndexed { idx, pair ->
+            val chip = Ui.keyChip(ctx, pair.first) { pair.second() }
+            val cell = GridLayout.LayoutParams().apply {
+                width = 0
+                height = Ui.dp(ctx, 34)
+                columnSpec = GridLayout.spec(idx % 5, 1f)
+                rowSpec = GridLayout.spec(idx / 5)
+                setMargins(gap / 2, gap / 2, gap / 2, gap / 2)
+            }
+            chip.layoutParams = cell
+            chip.gravity = Gravity.CENTER
+            grid.addView(chip)
         }
-        root.addView(stripScroll)
-        root.addView(Ui.spacer(ctx, 10))
+        chipCard.addView(grid)
+        root.addView(chipCard)
 
         input = EditText(ctx).apply {
             hint = Lang.t("اكتب هنا... كل حرف وكل Backspace هيروح للكمبيوتر فورا")
             setTextColor(Ui.TEXT)
             setHintTextColor(Ui.MUTED)
+            textSize = 13f
             gravity = Gravity.TOP or Gravity.START
-            background = Ui.rounded(Ui.CARD, Ui.BORDER, Ui.RADIUS_CONTROL, ctx)
-            val p = Ui.dp(ctx, 14)
+            background = Ui.rounded(Ui.CARD, Ui.BORDER, 12, ctx)
+            val p = Ui.dp(ctx, 12)
             setPadding(p, p, p, p)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -97,9 +132,9 @@ class KeyboardTab(private val ctx: Context) {
             })
         }
         root.addView(input)
-        root.addView(Ui.spacer(ctx, 10))
+        root.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 10)) })
 
-        val clearBtn = Ui.button(ctx, Lang.t("مسح الخانة محليا")) {
+        val clearBtn = Ui.bigButton(ctx, Lang.t("مسح الخانة محليا"), hDp = 44) {
             suppressWatcher = true
             previousText = ""
             input.setText("")

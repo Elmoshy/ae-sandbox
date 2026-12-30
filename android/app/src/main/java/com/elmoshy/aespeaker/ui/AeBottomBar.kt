@@ -38,7 +38,7 @@ class AeBottomBar(
     init {
         orientation = VERTICAL
         setBackgroundColor(Ui.CARD)
-        layoutDirection = LAYOUT_DIRECTION_LOCALE
+        layoutDirection = LAYOUT_DIRECTION_INHERIT
 
         val hairline = View(ctx).apply {
             setBackgroundColor(Ui.DIVIDER)
@@ -48,7 +48,7 @@ class AeBottomBar(
 
         val row = LinearLayout(ctx).apply {
             orientation = HORIZONTAL
-            layoutDirection = LAYOUT_DIRECTION_LOCALE
+            layoutDirection = LAYOUT_DIRECTION_INHERIT
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 64))
         }
 
