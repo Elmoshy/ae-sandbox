@@ -1,14 +1,17 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-const MAX_LOG_BYTES: u64 = 1_048_576;
+pub const MAX_LOG_BYTES: u64 = 1_048_576;
+pub const MAX_LOG_FILES: u32 = 2;
+const ROTATED_NAME: &str = "server.log.1";
 
 struct Logger {
     file: Mutex<Option<File>>,
+    size: AtomicU64,
     mirror_console: AtomicBool,
     last_error: Mutex<Option<String>>,
 }
@@ -52,14 +55,17 @@ pub fn init(mirror_console: bool) -> PathBuf {
     let dir = data_dir();
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("server.log");
-    if fs::metadata(&path).map(|m| m.len()).unwrap_or(0) >= MAX_LOG_BYTES {
-        let rotated = dir.join("server.log.1");
+    let mut size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+    if size >= MAX_LOG_BYTES {
+        let rotated = dir.join(ROTATED_NAME);
         let _ = fs::remove_file(&rotated);
         let _ = fs::rename(&path, &rotated);
+        size = 0;
     }
     let file = OpenOptions::new().create(true).append(true).open(&path).ok();
     let _ = LOGGER.set(Logger {
         file: Mutex::new(file),
+        size: AtomicU64::new(size),
         mirror_console: AtomicBool::new(mirror_console),
         last_error: Mutex::new(None),
     });
@@ -73,6 +79,20 @@ pub fn timestamp_iso() -> String {
     let secs = d.as_secs();
     let millis = d.subsec_millis();
     format!("{secs}.{millis:03}")
+}
+
+fn rotate(slot: &mut Option<File>, size: &AtomicU64) {
+    if let Some(f) = slot.take() {
+        let _ = f.sync_data();
+        drop(f);
+    }
+    let dir = data_dir();
+    let path = dir.join("server.log");
+    let rotated = dir.join(ROTATED_NAME);
+    let _ = fs::remove_file(&rotated);
+    let _ = fs::rename(&path, &rotated);
+    *slot = OpenOptions::new().create(true).append(true).open(&path).ok();
+    size.store(0, Ordering::Relaxed);
 }
 
 pub fn log_line(level: &str, msg: &str) {
@@ -92,8 +112,33 @@ pub fn log_line(level: &str, msg: &str) {
                 let _ = f.write_all(line.as_bytes());
                 let _ = f.flush();
             }
+            let written = logger.size.fetch_add(line.len() as u64, Ordering::Relaxed) + line.len() as u64;
+            if written >= MAX_LOG_BYTES {
+                rotate(&mut guard, &logger.size);
+            }
         }
     }
+}
+
+pub fn clear() {
+    let dir = data_dir();
+    let _ = fs::remove_file(dir.join(ROTATED_NAME));
+    if let Some(logger) = LOGGER.get() {
+        if let Ok(mut guard) = logger.file.lock() {
+            if let Some(f) = guard.as_mut() {
+                let _ = f.set_len(0);
+                let _ = f.flush();
+            }
+            logger.size.store(0, Ordering::Relaxed);
+        }
+    }
+}
+
+pub fn current_size() -> u64 {
+    LOGGER
+        .get()
+        .map(|l| l.size.load(Ordering::Relaxed))
+        .unwrap_or_else(|| fs::metadata(log_path()).map(|m| m.len()).unwrap_or(0))
 }
 
 pub fn flush() {

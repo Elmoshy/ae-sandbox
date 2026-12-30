@@ -1,4 +1,4 @@
-use crate::{audio_in, autostart, guard, log, photo, vbcable};
+use crate::{audio_in, autostart, guard, log, logview, photo, vbcable};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -283,7 +283,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     }
                     MENU_OPEN_LOG => {
                         if let Some(st) = TRAY_STATE.get().and_then(|l| l.lock().ok()) {
-                            open_path(&st.log_path);
+                            logview::open(&st.log_path);
                         }
                     }
                     MENU_RESTART => {

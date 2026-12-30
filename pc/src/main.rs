@@ -9,6 +9,7 @@ mod discovery;
 mod guard;
 mod keyboard;
 mod log;
+mod logview;
 mod photo;
 mod protocol;
 mod tray;

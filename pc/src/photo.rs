@@ -142,16 +142,28 @@ impl Drop for UploadGuard {
     }
 }
 
-fn handle_photo_client(stream: TcpStream) {
+fn send_error(stream: &mut TcpStream, code: &str, detail: &str) {
+    send_reply(
+        stream,
+        &json!({ "ok": false, "code": code, "error": detail }),
+    );
+}
+
+fn handle_photo_client(stream: TcpStream, peer: String) {
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_nodelay(true);
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
-        Err(_) => return,
+        Err(e) => {
+            log::log_warn(&format!("photo peer {peer} clone failed: {e}"));
+            return;
+        }
     };
     let Some(_guard) = UploadGuard::try_acquire() else {
-        send_reply(&mut writer, &json!({ "ok": false, "error": "server busy" }));
+        log::log_warn(&format!("photo peer {peer} rejected: server busy"));
+        send_error(&mut writer, "busy", "server busy");
         return;
     };
 
@@ -162,19 +174,22 @@ fn handle_photo_client(stream: TcpStream) {
         .read_line(&mut header)
         .unwrap_or(0);
     if header_read == 0 {
+        log::log_warn(&format!("photo peer {peer} closed before header"));
         return;
     }
     if header_read as u64 >= MAX_HEADER_BYTES && !header.ends_with('\n') {
-        send_reply(&mut writer, &json!({ "ok": false, "error": "header too large" }));
+        send_error(&mut writer, "header_too_large", "header too large");
         return;
     }
     let Ok(meta) = serde_json::from_str::<Value>(header.trim()) else {
-        send_reply(&mut writer, &json!({ "ok": false, "error": "invalid header" }));
+        log::log_warn(&format!("photo peer {peer} invalid header"));
+        send_error(&mut writer, "invalid_header", "invalid header");
         return;
     };
     let size = meta.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
     if size == 0 || size > MAX_PHOTO_BYTES {
-        send_reply(&mut writer, &json!({ "ok": false, "error": "invalid size" }));
+        log::log_warn(&format!("photo peer {peer} invalid size={size}"));
+        send_error(&mut writer, "invalid_size", "invalid size");
         return;
     }
     let folder = meta
@@ -191,7 +206,7 @@ fn handle_photo_client(stream: TcpStream) {
     let dir = pictures_dir(&safe_folder);
     if let Err(e) = fs::create_dir_all(&dir) {
         log::log_error(&format!("photo mkdir failed {}: {e}", dir.to_string_lossy()));
-        send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+        send_error(&mut writer, "mkdir", &e.to_string());
         return;
     }
 
@@ -201,38 +216,64 @@ fn handle_photo_client(stream: TcpStream) {
         Ok(f) => f,
         Err(e) => {
             log::log_error(&format!("photo create failed: {e}"));
-            send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+            send_error(&mut writer, "create", &e.to_string());
             return;
         }
     };
 
     let mut remaining = size;
     let mut buf = [0u8; 65536];
+    let mut idle_rounds = 0u32;
     while remaining > 0 {
         let want = remaining.min(buf.len() as u64) as usize;
         match reader.read(&mut buf[..want]) {
             Ok(0) => {
                 drop(out);
                 let _ = fs::remove_file(&tmp);
-                log::log_warn("photo upload truncated");
-                send_reply(&mut writer, &json!({ "ok": false, "error": "truncated" }));
+                log::log_warn(&format!(
+                    "photo upload truncated peer={peer} left={remaining}"
+                ));
+                send_error(&mut writer, "truncated", "truncated");
                 return;
             }
             Ok(n) => {
+                idle_rounds = 0;
                 if let Err(e) = out.write_all(&buf[..n]) {
                     drop(out);
                     let _ = fs::remove_file(&tmp);
                     log::log_error(&format!("photo write failed: {e}"));
-                    send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+                    send_error(&mut writer, "write", &e.to_string());
                     return;
                 }
                 remaining -= n as u64;
             }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                idle_rounds += 1;
+                if idle_rounds > 1200 {
+                    drop(out);
+                    let _ = fs::remove_file(&tmp);
+                    log::log_warn(&format!(
+                        "photo upload stalled peer={peer} left={remaining}"
+                    ));
+                    send_error(&mut writer, "timeout", "upload stalled");
+                    return;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut => {
+                drop(out);
+                let _ = fs::remove_file(&tmp);
+                log::log_warn(&format!(
+                    "photo upload timeout peer={peer} left={remaining}"
+                ));
+                send_error(&mut writer, "timeout", "read timeout");
+                return;
+            }
             Err(e) => {
                 drop(out);
                 let _ = fs::remove_file(&tmp);
-                log::log_error(&format!("photo read failed: {e}"));
-                send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+                log::log_error(&format!("photo read failed peer={peer}: {e}"));
+                send_error(&mut writer, "read", &e.to_string());
                 return;
             }
         }
@@ -241,7 +282,7 @@ fn handle_photo_client(stream: TcpStream) {
         drop(out);
         let _ = fs::remove_file(&tmp);
         log::log_error(&format!("photo flush failed: {e}"));
-        send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+        send_error(&mut writer, "write", &e.to_string());
         return;
     }
     let _ = out.sync_data();
@@ -251,7 +292,7 @@ fn handle_photo_client(stream: TcpStream) {
     if let Err(e) = fs::rename(&tmp, &final_dest) {
         let _ = fs::remove_file(&tmp);
         log::log_error(&format!("photo rename failed: {e}"));
-        send_reply(&mut writer, &json!({ "ok": false, "error": e.to_string() }));
+        send_error(&mut writer, "rename", &e.to_string());
         return;
     }
 
@@ -265,7 +306,9 @@ fn handle_photo_client(stream: TcpStream) {
         .unwrap_or("photo.jpg")
         .to_owned();
     let full_str = final_dest.to_string_lossy().into_owned();
-    log::log_info(&format!("photo saved path=\"{full_str}\" bytes={size}"));
+    log::log_info(&format!(
+        "photo saved peer={peer} path=\"{full_str}\" bytes={size}"
+    ));
     tray::show_balloon("تم حفظ صورة جديدة", &format!("{safe_folder}\\{final_name}"));
     send_reply(
         &mut writer,
@@ -288,8 +331,8 @@ pub fn spawn_photo_server(stop: Arc<AtomicBool>, port: u16) -> thread::JoinHandl
             log::log_info(&format!("photo receiver listening on TCP {port}"));
             while !stop.load(Ordering::Relaxed) {
                 match listener.accept() {
-                    Ok((stream, _peer)) => {
-                        thread::spawn(move || handle_photo_client(stream));
+                    Ok((stream, peer)) => {
+                        thread::spawn(move || handle_photo_client(stream, peer.to_string()));
                     }
                     Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(60));
