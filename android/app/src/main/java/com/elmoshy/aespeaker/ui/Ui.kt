@@ -291,6 +291,8 @@ object Ui {
             val hp = dp(ctx, 7)
             setPadding(hp, dp(ctx, 3), hp, dp(ctx, 3))
             includeFontPadding = false
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
         }
     }
 
@@ -319,7 +321,9 @@ object Ui {
     fun tileValue(ctx: Context, text: String, color: Int = TEXT): TextView {
         return TextView(ctx).apply {
             this.text = text
-            textSize = 13.5f
+            textSize = 12.5f
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(color)
             typeface = display(ctx)
             maxLines = 1

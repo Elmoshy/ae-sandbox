@@ -27,7 +27,7 @@ class AudioTab(
     private val onRequestAppsCapture: () -> Unit,
     private val onRequestMicPermission: () -> Unit,
 ) {
-    val root: ScrollView
+    val root: LinearLayout
     private val statusTitle: TextView
     private val pingPill: TextView
     private val ipPill: TextView
@@ -66,7 +66,7 @@ class AudioTab(
     init {
         val body = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            val p = Ui.dp(ctx, 14)
+            val p = Ui.dp(ctx, 12)
             setPadding(p, p, p, p)
         }
 
@@ -176,9 +176,9 @@ class AudioTab(
         val mainCard = Ui.card(ctx)
         mainCard.addView(Ui.eyebrow(ctx, "MASTER DOWNLINK · WASAPI"))
         mainCard.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 5)) })
-        mainCard.addView(Ui.label(ctx, Lang.t("صوت الكمبيوتر → الموبايل"), 16.5f, Ui.TEXT, bold = true))
+        mainCard.addView(Ui.label(ctx, Lang.t("صوت الكمبيوتر → الموبايل"), 16f, Ui.TEXT, bold = true))
         mainCard.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 3)) })
-        mainCard.addView(Ui.label(ctx, Lang.t("بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE"), 11.5f, Ui.MUTED))
+        mainCard.addView(Ui.label(ctx, Lang.t("بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE"), 10.5f, Ui.MUTED))
 
         val meterRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -208,14 +208,14 @@ class AudioTab(
         meterRow.addView(meterText)
         mainCard.addView(meterRow)
 
-        pcStreamBtn = Ui.bigButton(ctx, Lang.t("تشغيل صوت اللاب على الموبايل"), primary = true, hDp = 52) {
+        pcStreamBtn = Ui.bigButton(ctx, Lang.t("تشغيل صوت اللاب على الموبايل"), primary = true, hDp = 50) {
             val svc = StreamService.instance ?: return@bigButton
             if (AppState.streamingPc) svc.stopPcStream() else svc.startPcStream()
         }.apply {
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
-                Ui.dp(ctx, 52),
-            ).apply { topMargin = Ui.dp(ctx, 12) }
+                Ui.dp(ctx, 50),
+            ).apply { topMargin = Ui.dp(ctx, 10) }
         }
         mainCard.addView(pcStreamBtn)
 
@@ -409,10 +409,19 @@ class AudioTab(
         phoneCard.addView(vbHint)
         body.addView(phoneCard)
 
-        root = ScrollView(ctx).apply {
+        root = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             setBackgroundColor(Ui.BG)
-            addView(body)
+            addView(body, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.MATCH_PARENT,
+            ))
         }
+        phoneCard.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            0,
+            1f,
+        ).apply { bottomMargin = Ui.dp(ctx, 12) }
         refreshSummary()
     }
 
@@ -429,7 +438,11 @@ class AudioTab(
         thread(name = "ae-scan", isDaemon = true) {
             val found = DiscoveryClient.scan(1000)
             AppState.discovered = found
-            if (found.isEmpty()) {
+            val tethered = com.elmoshy.aespeaker.net.UsbTether.preferred(found)
+            if (tethered != null) {
+                AppState.showNotice(Lang.t("لقيت أكتر من جهاز — بختار اللي على USB تذرينج") + ": " + tethered.name)
+                StreamService.instance?.connectTo(tethered.host, tethered.tcpPort)
+            } else if (found.isEmpty()) {
                 AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
             } else {
                 AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
