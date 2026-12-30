@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
-import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -37,20 +36,15 @@ class AeSettingRow(
         orientation = VERTICAL
         layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
 
-        val ripple = RippleDrawable(
-            ColorStateList.valueOf(Color.argb(31, 182, 255, 59)),
-            null,
-            Ui.rounded(Color.WHITE, Color.TRANSPARENT, 10, ctx),
-        )
         header = LinearLayout(ctx).apply {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             isClickable = true
             isFocusable = true
-            background = ripple
             setPaddingRelative(Ui.dp(ctx, 14), 0, Ui.dp(ctx, 14), 0)
             layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, Ui.dp(ctx, 52))
         }
+        Ui.pressFeedback(header)
 
         val titleView = TextView(ctx).apply {
             text = titleText

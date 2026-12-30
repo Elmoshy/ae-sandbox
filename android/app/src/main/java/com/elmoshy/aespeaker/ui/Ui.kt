@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -50,6 +51,24 @@ object Ui {
     fun bold(ctx: Context): Typeface = font(ctx, R.font.plex_bold)
 
     fun display(ctx: Context): Typeface = font(ctx, R.font.space_grotesk)
+
+    fun pressFeedback(view: View) {
+        view.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate()
+                    .scaleX(0.975f)
+                    .scaleY(0.975f)
+                    .setDuration(80)
+                    .start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> v.animate()
+                    .scaleX(1f)
+                    .scaleY(1f)
+                    .setDuration(120)
+                    .start()
+            }
+            false
+        }
+    }
 
     fun dp(ctx: Context, v: Int): Int = (v * ctx.resources.displayMetrics.density).toInt()
     fun dpf(ctx: Context, v: Float): Float = v * ctx.resources.displayMetrics.density
@@ -120,6 +139,7 @@ object Ui {
             isClickable = true
             isFocusable = true
             setOnClickListener { onClick() }
+            pressFeedback(this)
         }
     }
 
@@ -140,6 +160,7 @@ object Ui {
             ).apply { marginEnd = dp(ctx, 6) }
             isClickable = true
             setOnClickListener { onClick() }
+            pressFeedback(this)
         }
     }
 
@@ -160,6 +181,7 @@ object Ui {
             ).apply { marginEnd = dp(ctx, 6) }
             isClickable = true
             setOnClickListener { onClick() }
+            pressFeedback(this)
         }
     }
 

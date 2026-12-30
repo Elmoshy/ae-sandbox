@@ -9,7 +9,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -46,10 +45,7 @@ class AeSwitch(
         isClickable = true
         isFocusable = true
 
-        val rippleColor = ColorStateList.valueOf(
-            Color.argb(31, Color.red(Ui.LIME), Color.green(Ui.LIME), Color.blue(Ui.LIME))
-        )
-        background = RippleDrawable(rippleColor, null, null)
+        Ui.pressFeedback(this)
 
         val titleView = TextView(ctx).apply {
             text = labelText

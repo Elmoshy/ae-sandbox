@@ -9,7 +9,6 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.RippleDrawable
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -58,13 +57,10 @@ class AeBottomBar(
                 isClickable = true
                 isFocusable = true
                 setPaddingRelative(Ui.dp(ctx, 2), 0, Ui.dp(ctx, 2), 0)
-                background = RippleDrawable(
-                    ColorStateList.valueOf(Color.argb(31, 182, 255, 59)),
-                    null,
-                    Ui.rounded(Color.WHITE, Color.TRANSPARENT, 12, ctx),
-                )
+                background = Ui.rounded(Color.TRANSPARENT, Color.TRANSPARENT, 12, ctx)
                 layoutParams = LayoutParams(0, Ui.dp(ctx, 64), 1f)
             }
+            Ui.pressFeedback(container)
 
             val indicator = View(ctx).apply {
                 background = GradientDrawable().apply {
