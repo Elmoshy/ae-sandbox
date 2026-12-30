@@ -436,10 +436,15 @@ fn render_loop(target_vb_cable: bool, buffer_ms: u32, rx: Receiver<PcmPacket>, s
         }
     }
 
+    let stop_started = Instant::now();
     let _ = client.stop_stream();
     log::log_info(&format!("audio_in stopped for {label}"));
     if target_vb_cable {
         crate::audio_default::restore_default();
+        log::log_info(&format!(
+            "audio_in mic restore took {}ms",
+            stop_started.elapsed().as_millis()
+        ));
     }
 }
 
@@ -453,6 +458,8 @@ fn render_loop(_target_vb_cable: bool, _buffer_ms: u32, rx: Receiver<PcmPacket>,
 pub struct AudioInState {
     pub last_apps_ms: AtomicU64,
     pub last_mic_ms: AtomicU64,
+    pub apps_stop_seq: AtomicU64,
+    pub mic_stop_seq: AtomicU64,
     pub apps_cfg: Mutex<AudioInConfig>,
     pub mic_cfg: Mutex<AudioInConfig>,
 }
@@ -462,6 +469,8 @@ impl AudioInState {
         Self {
             last_apps_ms: AtomicU64::new(0),
             last_mic_ms: AtomicU64::new(0),
+            apps_stop_seq: AtomicU64::new(0),
+            mic_stop_seq: AtomicU64::new(0),
             apps_cfg: Mutex::new(AudioInConfig {
                 sample_rate: 48000,
                 channels: 2,
@@ -476,11 +485,19 @@ impl AudioInState {
     }
     pub fn apps_active(&self) -> bool {
         let last = self.last_apps_ms.load(Ordering::Relaxed);
-        last > 0 && now_ms().saturating_sub(last) < 5000
+        last > 0 && now_ms().saturating_sub(last) < 1500
     }
     pub fn mic_active(&self) -> bool {
         let last = self.last_mic_ms.load(Ordering::Relaxed);
-        last > 0 && now_ms().saturating_sub(last) < 5000
+        last > 0 && now_ms().saturating_sub(last) < 1500
+    }
+    pub fn request_apps_stop(&self) {
+        self.last_apps_ms.store(0, Ordering::Relaxed);
+        self.apps_stop_seq.fetch_add(1, Ordering::AcqRel);
+    }
+    pub fn request_mic_stop(&self) {
+        self.last_mic_ms.store(0, Ordering::Relaxed);
+        self.mic_stop_seq.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -534,9 +551,27 @@ pub fn spawn_udp_receiver(
             let mut buf = [0u8; 2048];
             let mut apps_worker: Option<SinkWorker> = None;
             let mut mic_worker: Option<SinkWorker> = None;
+            let mut apps_stop_seen = state.apps_stop_seq.load(Ordering::Acquire);
+            let mut mic_stop_seen = state.mic_stop_seq.load(Ordering::Acquire);
 
             log::log_info(&format!("audio_in listening on UDP {udp_port}"));
             while !stop.load(Ordering::Relaxed) {
+                let apps_stop_now = state.apps_stop_seq.load(Ordering::Acquire);
+                if apps_stop_now != apps_stop_seen {
+                    apps_stop_seen = apps_stop_now;
+                    if let Some(w) = apps_worker.take() {
+                        log::log_info("audio_in apps stream stopped on request");
+                        w.stop();
+                    }
+                }
+                let mic_stop_now = state.mic_stop_seq.load(Ordering::Acquire);
+                if mic_stop_now != mic_stop_seen {
+                    mic_stop_seen = mic_stop_now;
+                    if let Some(w) = mic_worker.take() {
+                        log::log_info("audio_in mic stream stopped on request");
+                        w.stop();
+                    }
+                }
                 if apps_worker.is_some() && !state.apps_active() {
                     if let Some(w) = apps_worker.take() {
                         w.stop();

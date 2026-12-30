@@ -479,6 +479,18 @@ fn handle_client(
                 let status = build_status(None, mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);
             }
+            "audio_in_stop" => {
+                let dir = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
+                match dir {
+                    "mic" => audio_in.request_mic_stop(),
+                    "apps" => audio_in.request_apps_stop(),
+                    _ => {
+                        audio_in.request_mic_stop();
+                        audio_in.request_apps_stop();
+                    }
+                }
+                log::log_info(&format!("cmd audio_in_stop direction={dir}"));
+            }
             "audio_in_cfg" => {
                 let dir = v.get("direction").and_then(|x| x.as_str()).unwrap_or("");
                 let rate = audio_out::clamp_rate(
