@@ -334,6 +334,10 @@ class StreamService : Service() {
     fun stopMicCapture() {
         micCapture?.stop()
         micCapture = null
+        sendControl(JSONObject().apply {
+            put("t", "audio_in_stop")
+            put("direction", "mic")
+        })
         AppState.phoneMicActive = false
         AppState.lastAudioInError = null
         AppState.notifyChanged()
@@ -402,6 +406,10 @@ class StreamService : Service() {
         appsCapture = null
         projection = null
         cap?.stop()
+        sendControl(JSONObject().apply {
+            put("t", "audio_in_stop")
+            put("direction", "apps")
+        })
         try { proj?.stop() } catch (_: Throwable) {}
         AppState.phoneAppsActive = false
         AppState.notifyChanged()
