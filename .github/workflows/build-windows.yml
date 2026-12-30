@@ -80,9 +80,10 @@ jobs:
             gh release upload v2-latest AESpeaker-v2-Windows.zip --clobber
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          gh release upload v2-latest "dist/Æ-SANDBOX-Setup.exe" --clobber
+          Copy-Item "dist/Æ-SANDBOX-Setup.exe" "dist/AE-SANDBOX-Setup.exe" -Force
+          gh release upload v2-latest "dist/AE-SANDBOX-Setup.exe" --clobber
           if ($LASTEXITCODE -ne 0) {
             Start-Sleep -Seconds 20
-            gh release upload v2-latest "dist/Æ-SANDBOX-Setup.exe" --clobber
+            gh release upload v2-latest "dist/AE-SANDBOX-Setup.exe" --clobber
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
