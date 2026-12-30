@@ -1,5 +1,7 @@
 package com.elmoshy.aespeaker.net
 
+import com.elmoshy.aespeaker.core.Lang
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.elmoshy.aespeaker.core.Protocol
@@ -38,14 +40,14 @@ object PhotoClient {
         onProgress: (sentBytes: Long, totalBytes: Long) -> Unit = { _, _ -> },
     ): UploadResult {
         if (!file.exists() || file.length() <= 0L) {
-            return UploadResult(false, error = "ملف الصورة غير موجود")
+            return UploadResult(false, error = Lang.t("ملف الصورة غير موجود"))
         }
         val total = file.length()
         if (total > MAX_PHOTO_BYTES) {
-            return UploadResult(false, error = "حجم الصورة أكبر من 50 ميجا")
+            return UploadResult(false, error = Lang.t("حجم الصورة أكبر من 50 ميجا"))
         }
         if (host.trim().isEmpty()) {
-            return UploadResult(false, error = "مفيش عنوان للاب، اتصل باللاب الاول")
+            return UploadResult(false, error = Lang.t("مفيش عنوان للاب، اتصل باللاب الاول"))
         }
         var socket: Socket? = null
         return try {
@@ -83,16 +85,16 @@ object PhotoClient {
                 throw io
             }
 
-            val line = reader.readLine() ?: return UploadResult(false, error = "مفيش رد من السيرفر")
+            val line = reader.readLine() ?: return UploadResult(false, error = Lang.t("مفيش رد من السيرفر"))
             parseReply(line, filename, safeFolder)
         } catch (_: ConnectException) {
-            UploadResult(false, error = "تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة")
+            UploadResult(false, error = Lang.t("تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة"))
         } catch (_: SocketTimeoutException) {
-            UploadResult(false, error = "انتهت مهلة الاتصال باللاب")
+            UploadResult(false, error = Lang.t("انتهت مهلة الاتصال باللاب"))
         } catch (_: UnknownHostException) {
-            UploadResult(false, error = "عنوان IP بتاع اللاب غير صحيح")
+            UploadResult(false, error = Lang.t("عنوان IP بتاع اللاب غير صحيح"))
         } catch (_: SocketException) {
-            UploadResult(false, error = "الاتصال باللاب اتقطع أثناء الارسال")
+            UploadResult(false, error = Lang.t("الاتصال باللاب اتقطع أثناء الارسال"))
         } catch (t: Throwable) {
             UploadResult(false, error = t.message ?: t.javaClass.simpleName)
         } finally {
@@ -102,7 +104,7 @@ object PhotoClient {
 
     fun screenshot(host: String): ShotResult {
         if (host.trim().isEmpty()) {
-            return ShotResult(error = "مفيش عنوان للاب، اتصل باللاب الاول")
+            return ShotResult(error = Lang.t("مفيش عنوان للاب، اتصل باللاب الاول"))
         }
         var socket: Socket? = null
         return try {
@@ -116,17 +118,17 @@ object PhotoClient {
             out.write("{\"want\":\"screenshot\"}\n".toByteArray(Charsets.UTF_8))
             out.flush()
             val line = readRawLine(input)
-            if (line.isBlank()) return ShotResult(error = "مفيش رد من السيرفر")
+            if (line.isBlank()) return ShotResult(error = Lang.t("مفيش رد من السيرفر"))
             val json = try {
                 JSONObject(line)
             } catch (_: Throwable) {
-                return ShotResult(error = "رد غير مفهوم من اللاب")
+                return ShotResult(error = Lang.t("رد غير مفهوم من اللاب"))
             }
             if (!json.optBoolean("ok", false)) {
                 return ShotResult(error = messageFor(json.optString("code", ""), json.optString("error", "")))
             }
             val size = json.optInt("size", 0)
-            if (size <= 0) return ShotResult(error = "الصورة وصلت فاضية")
+            if (size <= 0) return ShotResult(error = Lang.t("الصورة وصلت فاضية"))
             val bytes = ByteArray(size)
             var read = 0
             while (read < size) {
@@ -134,16 +136,16 @@ object PhotoClient {
                 if (n <= 0) break
                 read += n
             }
-            if (read != size) return ShotResult(error = "الصورة وصلت ناقصة")
+            if (read != size) return ShotResult(error = Lang.t("الصورة وصلت ناقصة"))
             val bmp = BitmapFactory.decodeByteArray(bytes, 0, size)
-                ?: return ShotResult(error = "مش قادر أقرا الصورة")
+                ?: return ShotResult(error = Lang.t("مش قادر أقرا الصورة"))
             ShotResult(bitmap = bmp)
         } catch (_: ConnectException) {
-            ShotResult(error = "تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة")
+            ShotResult(error = Lang.t("تعذر الاتصال باللاب، اتأكد إن البرنامج شغال والموبايل على نفس الشبكة"))
         } catch (_: SocketTimeoutException) {
-            ShotResult(error = "انتهت مهلة السكرين شوت")
+            ShotResult(error = Lang.t("انتهت مهلة السكرين شوت"))
         } catch (_: SocketException) {
-            ShotResult(error = "الاتصال باللاب اتقطع")
+            ShotResult(error = Lang.t("الاتصال باللاب اتقطع"))
         } catch (t: Throwable) {
             ShotResult(error = t.message ?: t.javaClass.simpleName)
         } finally {
@@ -175,7 +177,7 @@ object PhotoClient {
         val json = try {
             JSONObject(line)
         } catch (_: Throwable) {
-            return UploadResult(false, error = "رد غير مفهوم من اللاب")
+            return UploadResult(false, error = Lang.t("رد غير مفهوم من اللاب"))
         }
         if (json.optBoolean("ok", false)) {
             return UploadResult(
@@ -189,16 +191,16 @@ object PhotoClient {
     }
 
     private fun messageFor(code: String, detail: String): String = when (code) {
-        "busy" -> "اللاب مشغول باستقبال صورة تانية، جرب تاني بعد لحظة"
-        "header_too_large", "invalid_header" -> "طلب الارسال مش سليم، جرب تاني"
-        "invalid_size" -> "حجم الصورة غير مقبول على اللاب"
-        "mkdir" -> "مش قادر يعمل فولدر الصور على اللاب"
-        "create" -> "مش قادر ينشئ ملف الصورة على اللاب"
-        "truncated" -> "الاتصال اتقطع قبل ما الصورة توصل كاملة"
-        "timeout" -> "اللاب استنى الصورة كتير ووقف الاستقبال"
-        "read" -> "خطأ في استقبال الصورة على اللاب"
-        "write" -> "خطأ في كتابة الصورة على اللاب"
-        "rename" -> "مش قادر يحفظ الصورة في مكانها النهائي"
-        else -> if (detail.isBlank()) "فشل الحفظ على الكمبيوتر" else "فشل الحفظ على الكمبيوتر: $detail"
+        "busy" -> Lang.t("اللاب مشغول باستقبال صورة تانية، جرب تاني بعد لحظة")
+        "header_too_large", "invalid_header" -> Lang.t("طلب الارسال مش سليم، جرب تاني")
+        "invalid_size" -> Lang.t("حجم الصورة غير مقبول على اللاب")
+        "mkdir" -> Lang.t("مش قادر يعمل فولدر الصور على اللاب")
+        "create" -> Lang.t("مش قادر ينشئ ملف الصورة على اللاب")
+        "truncated" -> Lang.t("الاتصال اتقطع قبل ما الصورة توصل كاملة")
+        "timeout" -> Lang.t("اللاب استنى الصورة كتير ووقف الاستقبال")
+        "read" -> Lang.t("خطأ في استقبال الصورة على اللاب")
+        "write" -> Lang.t("خطأ في كتابة الصورة على اللاب")
+        "rename" -> Lang.t("مش قادر يحفظ الصورة في مكانها النهائي")
+        else -> if (detail.isBlank()) Lang.t("فشل الحفظ على الكمبيوتر") else Lang.t("فشل الحفظ على الكمبيوتر") + ": $detail"
     }
 }
