@@ -112,23 +112,25 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         brandCol.addView(Ui.label(this, "Æ SANDBOX", 18f, Ui.TEXT, bold = true))
-        val langToggle = Ui.label(this, "Æ", 26f, Ui.LIME, bold = true).apply {
+        brandCol.addView(Ui.label(this, "Audio · Control · Live Camera", 10f, Ui.MUTED))
+        header.addView(brandCol)
+
+        val langToggle = Ui.label(this, "Æ", 19f, Ui.LIME, bold = true).apply {
             typeface = Ui.display(this@MainActivity)
             gravity = Gravity.CENTER
+            includeFontPadding = false
             layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT,
             ).apply {
-                topMargin = Ui.dp(this@MainActivity, 2)
-                bottomMargin = Ui.dp(this@MainActivity, 2)
+                marginStart = Ui.dp(this@MainActivity, 10)
+                marginEnd = Ui.dp(this@MainActivity, 10)
             }
             isClickable = true
             contentDescription = "Æ language"
             setOnClickListener { toggleLanguage() }
         }
-        brandCol.addView(langToggle)
-        brandCol.addView(Ui.label(this, "Audio · Control · Live Camera", 10f, Ui.MUTED))
-        header.addView(brandCol)
+        header.addView(langToggle)
 
         val statusPill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
