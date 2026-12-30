@@ -5,6 +5,7 @@ object Lang {
 
     private val table: Map<String, String> = mapOf(
         "الإعدادات" to "Settings",
+        "لقيت أكتر من جهاز — بختار اللي على USB تذرينج" to "Found more than one device, picking the USB tethering one",
         "مظهر التطبيق" to "App theme",
         "داكن" to "Dark",
         "التفضيلات العامة" to "General preferences",

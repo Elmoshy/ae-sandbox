@@ -96,7 +96,7 @@ object AppState {
         langEn = sp.getBoolean("langEn", false)
         Lang.en = langEn
         pcHost = sp.getString("pcHost", "") ?: ""
-        mutePcWhileStreaming = sp.getBoolean("mutePc", false)
+        mutePcWhileStreaming = sp.getBoolean("mutePc", true)
         phoneGain = sp.getFloat("phoneGain", 1.0f)
 
         pcRate = sp.getInt("pcRate", 24000)
