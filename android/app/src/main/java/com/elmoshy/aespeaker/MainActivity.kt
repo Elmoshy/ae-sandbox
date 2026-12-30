@@ -108,9 +108,9 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setPaddingRelative(
                 Ui.dp(this@MainActivity, 16),
-                Ui.dp(this@MainActivity, 8),
+                Ui.dp(this@MainActivity, 14),
                 Ui.dp(this@MainActivity, 16),
-                Ui.dp(this@MainActivity, 12),
+                Ui.dp(this@MainActivity, 14),
             )
         }
 
@@ -141,15 +141,6 @@ class MainActivity : Activity() {
             gravity = Gravity.END
             layoutDirection = View.LAYOUT_DIRECTION_LTR
         }
-        brandCol.addView(TextView(this).apply {
-            text = "AUDIO ATELIER"
-            textSize = 8.5f
-            letterSpacing = 0.18f
-            setTextColor(Ui.MUTED)
-            typeface = Ui.display(this@MainActivity)
-            includeFontPadding = false
-            gravity = Gravity.END
-        })
         val wordRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -157,7 +148,7 @@ class MainActivity : Activity() {
         }
         val aeToggle = TextView(this).apply {
             text = "Æ"
-            textSize = 17f
+            textSize = 19.5f
             setTextColor(Ui.LIME)
             typeface = Ui.display(this@MainActivity)
             includeFontPadding = false
@@ -169,7 +160,7 @@ class MainActivity : Activity() {
         }
         val sandboxWord = TextView(this).apply {
             text = " SANDBOX"
-            textSize = 17f
+            textSize = 19.5f
             setTextColor(Ui.TEXT)
             typeface = Ui.display(this@MainActivity)
             includeFontPadding = false
@@ -177,15 +168,6 @@ class MainActivity : Activity() {
         wordRow.addView(aeToggle)
         wordRow.addView(sandboxWord)
         brandCol.addView(wordRow)
-        brandCol.addView(TextView(this).apply {
-            text = "WASAPI · CONTROL · LIVE CAMERA"
-            textSize = 8.5f
-            letterSpacing = 0.06f
-            setTextColor(Ui.MUTED)
-            typeface = Ui.regular(this@MainActivity)
-            includeFontPadding = false
-            gravity = Gravity.END
-        })
 
         val headerSpacer = View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
@@ -450,11 +432,21 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         AppState.addListener(stateListener)
-        if (AppState.autoReconnect && !AppState.connected && !AppState.reconnecting &&
-            AppState.pcHost.isNotBlank() && !autoReconnectTried
-        ) {
+        if (AppState.autoReconnect && !AppState.connected && !AppState.reconnecting && !autoReconnectTried) {
             autoReconnectTried = true
-            StreamService.instance?.connectTo(AppState.pcHost)
+            if (AppState.pcHost.isNotBlank()) {
+                StreamService.instance?.connectTo(AppState.pcHost)
+            } else {
+                kotlin.concurrent.thread(name = "ae-auto-scan", isDaemon = true) {
+                    val found = com.elmoshy.aespeaker.net.DiscoveryClient.scan(1200)
+                    AppState.discovered = found
+                    val pick = com.elmoshy.aespeaker.net.UsbTether.preferred(found)
+                        ?: found.firstOrNull()
+                    if (pick != null) {
+                        StreamService.instance?.connectTo(pick.host, pick.tcpPort)
+                    }
+                }
+            }
         }
         renderHeaderStatus()
         audioTab.render()

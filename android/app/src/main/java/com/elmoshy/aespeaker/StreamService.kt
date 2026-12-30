@@ -203,6 +203,10 @@ class StreamService : Service() {
                     put("udpPort", Protocol.UDP_AUDIO_PORT)
                     put("device", Build.MODEL ?: "Android")
                 })
+                sendControl(JSONObject().apply {
+                    put("t", "set_mute_pc")
+                    put("mute", AppState.mutePcWhileStreaming)
+                })
                 AppState.notifyChanged()
                 updateNotification()
             },
