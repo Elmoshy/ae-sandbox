@@ -432,21 +432,20 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         AppState.addListener(stateListener)
-        if (AppState.autoReconnect && !AppState.connected && !AppState.reconnecting && !autoReconnectTried) {
+        if (!autoReconnectTried) {
             autoReconnectTried = true
-            if (AppState.pcHost.isNotBlank()) {
-                StreamService.instance?.connectTo(AppState.pcHost)
-            } else {
-                kotlin.concurrent.thread(name = "ae-auto-scan", isDaemon = true) {
-                    val found = com.elmoshy.aespeaker.net.DiscoveryClient.scan(1200)
-                    AppState.discovered = found
-                    val pick = com.elmoshy.aespeaker.net.UsbTether.preferred(found)
-                        ?: found.firstOrNull()
-                    if (pick != null) {
-                        StreamService.instance?.connectTo(pick.host, pick.tcpPort)
+            window.decorView.postDelayed({
+                if (!AppState.connected && !AppState.reconnecting) {
+                    if (AppState.autoReconnect && AppState.pcHost.isNotBlank()) {
+                        StreamService.instance?.connectTo(AppState.pcHost)
+                    } else if (AppState.pcHost.isBlank()) {
+                        kotlin.concurrent.thread(name = "ae-auto-scan", isDaemon = true) {
+                            AppState.discovered = com.elmoshy.aespeaker.net.DiscoveryClient.scan(1200)
+                            AppState.notifyChanged()
+                        }
                     }
                 }
-            }
+            }, 500)
         }
         renderHeaderStatus()
         audioTab.render()

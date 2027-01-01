@@ -68,6 +68,7 @@ object DiscoveryClient {
             while (ifaces != null && ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
+                if (listOf("rmnet", "ccmni", "tun").any { iface.name.startsWith(it) }) continue
                 for (ia in iface.interfaceAddresses) {
                     val b = ia.broadcast
                     if (b is Inet4Address) {

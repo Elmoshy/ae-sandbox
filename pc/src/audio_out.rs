@@ -49,12 +49,7 @@ fn capture_loop(
 
     let udp = UdpSocket::bind("0.0.0.0:0").map_err(|e| format!("UDP bind failed: {e}"))?;
 
-    let (_, was_muted) = control::get_master_volume();
-    let mut currently_muted_by_us = false;
-    if mute_pc.load(Ordering::Relaxed) && !was_muted {
-        let _ = control::set_master_mute(true);
-        currently_muted_by_us = true;
-    }
+    let mut mute_hold = mute_pc.load(Ordering::Relaxed).then(MuteHold::new);
 
     client
         .start_stream()
@@ -74,12 +69,10 @@ fn capture_loop(
     let mut deque: VecDeque<u8> = VecDeque::with_capacity(16384);
     while !stop.load(Ordering::Relaxed) {
         let want_mute = mute_pc.load(Ordering::Relaxed);
-        if want_mute && !currently_muted_by_us {
-            let _ = control::set_master_mute(true);
-            currently_muted_by_us = true;
-        } else if !want_mute && currently_muted_by_us {
-            let _ = control::set_master_mute(was_muted);
-            currently_muted_by_us = false;
+        if want_mute && mute_hold.is_none() {
+            mute_hold = Some(MuteHold::new());
+        } else if !want_mute {
+            mute_hold = None;
         }
 
         let _ = h_event.wait_for_event(100);
@@ -153,9 +146,7 @@ fn capture_loop(
     }
 
     let _ = client.stop_stream();
-    if currently_muted_by_us {
-        let _ = control::set_master_mute(was_muted);
-    }
+    drop(mute_hold);
     Ok(())
 }
 
@@ -172,6 +163,45 @@ fn capture_loop(
         thread::sleep(std::time::Duration::from_millis(100));
     }
     Ok(())
+}
+
+static MUTE_STATE: std::sync::Mutex<(u32, bool)> = std::sync::Mutex::new((0, false));
+
+#[cfg(windows)]
+struct MuteHold;
+
+#[cfg(windows)]
+impl MuteHold {
+    fn new() -> Self {
+        let mut state = MUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 == 0 {
+            state.1 = control::get_master_volume().1;
+        }
+        state.0 += 1;
+        let _ = control::set_master_mute(true);
+        MuteHold
+    }
+}
+
+#[cfg(windows)]
+impl Drop for MuteHold {
+    fn drop(&mut self) {
+        let mut state = MUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        if state.0 > 0 {
+            state.0 -= 1;
+            if state.0 == 0 {
+                let _ = control::set_master_mute(state.1);
+            }
+        }
+    }
+}
+
+pub fn release_all_mutes() {
+    let mut state = MUTE_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    if state.0 > 0 {
+        state.0 = 0;
+        let _ = control::set_master_mute(state.1);
+    }
 }
 
 pub struct PcStreamHandle {

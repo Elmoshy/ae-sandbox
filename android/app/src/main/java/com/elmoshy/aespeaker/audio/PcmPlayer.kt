@@ -86,7 +86,6 @@ class PcmPlayer {
                 readPos = 0; writePos = 0; count = 0
                 playing = false; waitStart = 0L; underrunStreak = 0
                 configDirty = true
-                active = true
             }
             val n = min(samples, ring.size)
             var idx = off
@@ -136,7 +135,10 @@ class PcmPlayer {
                 val tgt: Int
                 var rebuild: Boolean
                 synchronized(lock) {
-                    while (!active) lock.wait(250)
+                    while (!active) {
+                        try { track?.pause(); track?.flush() } catch (_: Throwable) {}
+                        lock.wait()
+                    }
                     r = rate; ch = channels; tgt = adaptiveMs
                     rebuild = track == null || configDirty || builtRate != r || builtCh != ch
                     if (rebuild) configDirty = false
@@ -149,7 +151,12 @@ class PcmPlayer {
                     synchronized(lock) { playing = false; underrunStreak = 0; waitStart = 0L }
                     try { track?.play() } catch (_: Throwable) {}
                 }
-                val t = track ?: continue
+                val t = track
+                if (t == null) {
+                    Thread.sleep(200)
+                    continue
+                }
+                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
                 val chunkSamples = chunk.size
                 var silence = false
                 var again = false

@@ -360,7 +360,7 @@ fn handle_client(
     log::log_info(&format!("tcp connected {peer}"));
 
     let _ = stream.set_nodelay(true);
-    let _ = stream.set_read_timeout(None);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let mut writer = match stream.try_clone() {
         Ok(w) => w,
         Err(_) => {
@@ -396,18 +396,21 @@ fn handle_client(
     }
 
     let mut line = String::new();
+    let mut last_seen = std::time::Instant::now();
     loop {
         if global_stop.load(Ordering::Relaxed) {
             break;
         }
-        line.clear();
         match reader.read_line(&mut line) {
             Ok(0) => break,
-            Ok(_) => {}
+            Ok(_) => last_seen = std::time::Instant::now(),
             Err(e)
                 if e.kind() == std::io::ErrorKind::WouldBlock
                     || e.kind() == std::io::ErrorKind::TimedOut =>
             {
+                if pc_stream.is_some() && last_seen.elapsed() > Duration::from_secs(15) {
+                    break;
+                }
                 continue;
             }
             Err(e) => {
@@ -415,7 +418,8 @@ fn handle_client(
                 break;
             }
         }
-        let trimmed = line.trim();
+        let message = std::mem::take(&mut line);
+        let trimmed = message.trim();
         if trimmed.is_empty() {
             continue;
         }
@@ -828,6 +832,7 @@ fn main() {
             let _ = h.join();
         }
     }
+    audio_out::release_all_mutes();
     audio_default::restore_default();
     guard::on_clean_exit(0, "tray_quit");
     std::process::exit(0);

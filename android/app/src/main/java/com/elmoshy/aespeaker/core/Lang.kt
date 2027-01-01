@@ -100,6 +100,7 @@ object Lang {
         "غير متصل — جاري إعادة المحاولة" to "Offline — retrying",
         "متصل" to "Connected",
         "اتصل بالكمبيوتر أولا" to "Connect to the PC first",
+        "اكتب IP من الشبكة المحلية فقط" to "Enter a local network IP only",
         "تم رفض صلاحية التقاط صوت التطبيقات" to "Screen capture permission was denied",
         "تعذر بدء التقاط صوت التطبيقات" to "Could not start app audio capture",
         "صلاحية الميكروفون مرفوضة" to "Microphone permission denied",

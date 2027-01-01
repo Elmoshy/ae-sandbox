@@ -446,11 +446,7 @@ class AudioTab(
         thread(name = "ae-scan", isDaemon = true) {
             val found = DiscoveryClient.scan(1000)
             AppState.discovered = found
-            val tethered = com.elmoshy.aespeaker.net.UsbTether.preferred(found)
-            if (tethered != null) {
-                AppState.showNotice(Lang.t("لقيت أكتر من جهاز — بختار اللي على USB تذرينج") + ": " + tethered.name)
-                StreamService.instance?.connectTo(tethered.host, tethered.tcpPort)
-            } else if (found.isEmpty()) {
+            if (found.isEmpty()) {
                 AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
             } else {
                 AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
@@ -554,6 +550,7 @@ class AudioTab(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.pcRate == r) }) { i ->
                         AppState.pcRate = rates[i]
                         AppState.savePrefs(ctx)
+                        StreamService.instance?.reconfigure("pc")
                         refreshSummary()
                         rebuildChips("pc", box)
                     }
@@ -562,6 +559,7 @@ class AudioTab(
                     chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.pcChannels == c) }) { i ->
                         AppState.pcChannels = chs[i]
                         AppState.savePrefs(ctx)
+                        StreamService.instance?.reconfigure("pc")
                         refreshSummary()
                         rebuildChips("pc", box)
                     }
@@ -570,6 +568,7 @@ class AudioTab(
                     chipRow("Frame", pcFrames.map { f -> "${f}ms" to (AppState.pcFrameMs == f) }) { i ->
                         AppState.pcFrameMs = pcFrames[i]
                         AppState.savePrefs(ctx)
+                        StreamService.instance?.reconfigure("pc")
                         refreshSummary()
                         rebuildChips("pc", box)
                     }
@@ -591,7 +590,7 @@ class AudioTab(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.appsRate == r) }) { i ->
                         AppState.appsRate = rates[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        StreamService.instance?.reconfigure("apps")
                         refreshSummary()
                         rebuildChips("apps", box)
                     }
@@ -600,7 +599,7 @@ class AudioTab(
                     chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.appsChannels == c) }) { i ->
                         AppState.appsChannels = chs[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        StreamService.instance?.reconfigure("apps")
                         refreshSummary()
                         rebuildChips("apps", box)
                     }
@@ -609,7 +608,7 @@ class AudioTab(
                     chipRow("Frame", pcFrames.map { f -> "${f}ms" to (AppState.appsFrameMs == f) }) { i ->
                         AppState.appsFrameMs = pcFrames[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        StreamService.instance?.reconfigure("apps")
                         refreshSummary()
                         rebuildChips("apps", box)
                     }
@@ -618,7 +617,7 @@ class AudioTab(
                     chipRow("Render Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.appsBufMs == b) }) { i ->
                         AppState.appsBufMs = inBufs[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                        StreamService.instance?.reconfigure("apps")
                         refreshSummary()
                         rebuildChips("apps", box)
                     }
@@ -630,7 +629,7 @@ class AudioTab(
                     chipRow("Rate", rates.mapIndexed { i, r -> rateLabels[i] to (AppState.micRate == r) }) { i ->
                         AppState.micRate = rates[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        StreamService.instance?.reconfigure("mic")
                         refreshSummary()
                         rebuildChips("mic", box)
                     }
@@ -639,7 +638,7 @@ class AudioTab(
                     chipRow("Channels", chs.mapIndexed { i, c -> chLabels[i] to (AppState.micChannels == c) }) { i ->
                         AppState.micChannels = chs[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        StreamService.instance?.reconfigure("mic")
                         refreshSummary()
                         rebuildChips("mic", box)
                     }
@@ -648,7 +647,7 @@ class AudioTab(
                     chipRow("Frame", micFrames.map { f -> "${f}ms" to (AppState.micFrameMs == f) }) { i ->
                         AppState.micFrameMs = micFrames[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        StreamService.instance?.reconfigure("mic")
                         refreshSummary()
                         rebuildChips("mic", box)
                     }
@@ -657,13 +656,18 @@ class AudioTab(
                     chipRow("Buffer (PC)", inBufs.map { b -> "${b}ms" to (AppState.micBufMs == b) }) { i ->
                         AppState.micBufMs = inBufs[i]
                         AppState.savePrefs(ctx)
-                        StreamService.instance?.sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                        StreamService.instance?.reconfigure("mic")
                         refreshSummary()
                         rebuildChips("mic", box)
                     }
                 )
             }
         }
+    }
+
+    private fun enable(v: View, on: Boolean) {
+        v.isEnabled = on
+        v.alpha = if (on) 1f else 0.4f
     }
 
     fun render() {
@@ -719,7 +723,7 @@ class AudioTab(
         }
         pcStreamBtn.setTextColor(if (AppState.streamingPc) Ui.DANGER else Color.BLACK)
 
-        val muteOn = AppState.mutePcWhileStreaming || (AppState.streamingPc && AppState.pcMuted)
+        val muteOn = AppState.mutePcWhileStreaming
         if (muteSwitch.checked != muteOn) {
             muteSwitch.checked = muteOn
         }
@@ -737,6 +741,11 @@ class AudioTab(
         vbHint.text = if (AppState.hasVbCable) Lang.t("VB-CABLE مثبت (المايك يعمل منفصلا عن السماعة)") else Lang.t("VB-CABLE غير مثبت (صوت التطبيقات واللاب يعملان بدونه)")
         vbPill.text = if (AppState.hasVbCable) "VB-CABLE ✓" else "VB-CABLE —"
         refreshSummary()
+
+        enable(pcStreamBtn, AppState.connected)
+        enable(muteSwitch, AppState.connected)
+        enable(appsBtn, AppState.connected || AppState.phoneAppsActive)
+        enable(micBtn, AppState.connected || AppState.phoneMicActive)
 
         discoveredBox.removeAllViews()
         val list = AppState.discovered

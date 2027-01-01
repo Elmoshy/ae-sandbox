@@ -68,6 +68,8 @@ class StreamService : Service() {
     @Volatile private var targetHost = ""
     @Volatile private var targetPort = Protocol.TCP_CONTROL_PORT
     private var reconnectAttempt = 0
+    private var resumePc = false
+    private var pingCount = 0
     private val reconnectRunnable = Runnable {
         if (alive.get() && wantConnection && !AppState.connected && targetHost.isNotBlank()) {
             openTcp(targetHost, targetPort)
@@ -88,9 +90,6 @@ class StreamService : Service() {
         }
         startUdpReceiver()
         startPingLoop()
-        if (AppState.pcHost.isNotBlank()) {
-            connectTo(AppState.pcHost)
-        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -209,6 +208,10 @@ class StreamService : Service() {
     fun connectTo(host: String, port: Int = Protocol.TCP_CONTROL_PORT) {
         val clean = host.trim()
         if (clean.isEmpty()) return
+        if (!isLanAddress(clean)) {
+            AppState.showNotice(Lang.t("اكتب IP من الشبكة المحلية فقط"))
+            return
+        }
         targetHost = clean
         targetPort = port
         wantConnection = true
@@ -219,56 +222,83 @@ class StreamService : Service() {
         openTcp(clean, port)
     }
 
+    private fun isLanAddress(host: String): Boolean {
+        val p = host.split(".").map { it.toIntOrNull() ?: return false }
+        if (p.size != 4 || p.any { it !in 0..255 }) return false
+        return p[0] == 10 || (p[0] == 172 && p[1] in 16..31) ||
+            (p[0] == 192 && p[1] == 168) || (p[0] == 169 && p[1] == 254)
+    }
+
     private fun openTcp(host: String, port: Int) {
         tcp?.stop()
-        val client = TcpControlClient(
+        lateinit var client: TcpControlClient
+        client = TcpControlClient(
             host = host,
             port = port,
-            onMessage = { handleServerMessage(it) },
+            onMessage = { if (tcp === client) handleServerMessage(it) },
             onConnected = {
-                reconnectAttempt = 0
-                mainHandler.removeCallbacks(reconnectRunnable)
-                AppState.connected = true
-                AppState.reconnecting = false
-                AppState.lastKeyError = null
-                sendControl(JSONObject().apply {
-                    put("t", "hello")
-                    put("udpPort", Protocol.UDP_AUDIO_PORT)
-                    put("device", Build.MODEL ?: "Android")
-                })
-                sendControl(JSONObject().apply {
-                    put("t", "set_mute_pc")
-                    put("mute", AppState.mutePcWhileStreaming)
-                })
-                AppState.notifyChanged()
-                updateNotification()
+                mainHandler.post { if (tcp === client) handleConnected() }
             },
             onDisconnected = { reason ->
-                AppState.connected = false
-                AppState.streamingPc = false
-                player.stop()
-                if (wantConnection && alive.get()) {
-                    AppState.reconnecting = true
-                    val idx = reconnectAttempt.coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)
-                    val delay = RECONNECT_DELAYS_MS[idx]
-                    reconnectAttempt++
-                    mainHandler.removeCallbacks(reconnectRunnable)
-                    mainHandler.postDelayed(reconnectRunnable, delay)
-                } else {
-                    AppState.reconnecting = false
-                    AppState.showNotice(Lang.t("انقطع الاتصال") + ": $reason")
-                }
-                AppState.notifyChanged()
-                updateNotification()
+                mainHandler.post { if (tcp === client) handleDropped(reason) }
             },
         )
         tcp = client
         client.start()
     }
 
+    private fun handleConnected() {
+        reconnectAttempt = 0
+        mainHandler.removeCallbacks(reconnectRunnable)
+        AppState.connected = true
+        AppState.reconnecting = false
+        AppState.lastKeyError = null
+        sendControl(JSONObject().apply {
+            put("t", "hello")
+            put("udpPort", Protocol.UDP_AUDIO_PORT)
+            put("device", Build.MODEL ?: "Android")
+        })
+        sendControl(JSONObject().apply {
+            put("t", "set_mute_pc")
+            put("mute", AppState.mutePcWhileStreaming)
+        })
+        if (AppState.phoneMicActive) sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+        if (AppState.phoneAppsActive) sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+        if (resumePc) startPcStream()
+        AppState.notifyChanged()
+        updateNotification()
+    }
+
+    private fun handleDropped(reason: String) {
+        AppState.connected = false
+        AppState.streamingPc = false
+        player.stop()
+        if (wantConnection && alive.get()) {
+            AppState.reconnecting = true
+            val idx = reconnectAttempt.coerceAtMost(RECONNECT_DELAYS_MS.lastIndex)
+            reconnectAttempt++
+            if (reconnectAttempt > RECONNECT_DELAYS_MS.size) stopPhoneCaptures()
+            mainHandler.removeCallbacks(reconnectRunnable)
+            mainHandler.postDelayed(reconnectRunnable, RECONNECT_DELAYS_MS[idx])
+        } else {
+            AppState.reconnecting = false
+            stopPhoneCaptures()
+            AppState.showNotice(Lang.t("انقطع الاتصال") + ": $reason")
+        }
+        releaseWakeLockIfIdle()
+        AppState.notifyChanged()
+        updateNotification()
+    }
+
+    private fun stopPhoneCaptures() {
+        if (micCapture != null) stopMicCapture()
+        if (appsCapture != null || projection != null) stopAppsCapture()
+    }
+
     fun disconnect() {
         wantConnection = false
         mainHandler.removeCallbacks(reconnectRunnable)
+        stopPhoneCaptures()
         stopPcStream()
         tcp?.stop()
         tcp = null
@@ -280,8 +310,14 @@ class StreamService : Service() {
     }
 
     fun startPcStream() {
+        if (!AppState.connected) {
+            AppState.showNotice(Lang.t("اتصل بالكمبيوتر أولا"))
+            return
+        }
+        resumePc = true
         player.gain = AppState.phoneGain
         player.begin(AppState.pcBufMs)
+        AppState.streamingPc = true
         acquireWakeLock()
         sendControl(JSONObject().apply {
             put("t", "stream_pc_start")
@@ -291,15 +327,33 @@ class StreamService : Service() {
             put("bufferMs", AppState.pcBufMs)
             put("mutePc", AppState.mutePcWhileStreaming)
         })
+        AppState.notifyChanged()
+        updateNotification()
     }
 
     fun stopPcStream() {
+        resumePc = false
         player.stop()
         AppState.streamingPc = false
         sendControl(JSONObject().put("t", "stream_pc_stop"))
         releaseWakeLockIfIdle()
         AppState.notifyChanged()
         updateNotification()
+    }
+
+    fun reconfigure(direction: String) {
+        when (direction) {
+            "pc" -> if (AppState.streamingPc) startPcStream()
+            "mic" -> {
+                sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
+                if (micCapture != null) launchMicCapture()
+            }
+            "apps" -> {
+                sendAudioInCfg("apps", AppState.appsRate, AppState.appsChannels, AppState.appsFrameMs, AppState.appsBufMs)
+                val proj = projection
+                if (proj != null && appsCapture != null) launchAppsCapture(proj)
+            }
+        }
     }
 
     fun setMutePcWhileStreaming(mute: Boolean) {
@@ -338,15 +392,20 @@ class StreamService : Service() {
     }
 
     fun startMicCapture() {
-        if (AppState.pcHost.isBlank()) {
+        if (!AppState.connected) {
             AppState.showNotice(Lang.t("اتصل بالكمبيوتر أولا"))
             return
         }
-        stopMicCapture()
         sendAudioInCfg("mic", AppState.micRate, AppState.micChannels, AppState.micFrameMs, AppState.micBufMs)
         goForeground(ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         acquireWakeLock()
-        val cap = AudioCapture(
+        launchMicCapture()
+    }
+
+    private fun launchMicCapture() {
+        micCapture?.stop()
+        lateinit var cap: AudioCapture
+        cap = AudioCapture(
             host = AppState.pcHost,
             udpPort = Protocol.UDP_AUDIO_PORT,
             streamId = Protocol.STREAM_PHONE_MIC_TO_PC,
@@ -354,11 +413,12 @@ class StreamService : Service() {
             channels = AppState.micChannels,
             frameMs = AppState.micFrameMs,
             onStopped = { err ->
-                AppState.phoneMicActive = false
-                if (err != null) AppState.showNotice(Lang.t("المايك توقف") + ": $err")
-                else AppState.notifyChanged()
-                releaseWakeLockIfIdle()
-                updateNotification()
+                mainHandler.post {
+                    if (micCapture === cap) {
+                        stopMicCapture()
+                        if (err != null) AppState.showNotice(Lang.t("المايك توقف") + ": $err")
+                    }
+                }
             },
         )
         micCapture = cap
@@ -369,8 +429,9 @@ class StreamService : Service() {
     }
 
     fun stopMicCapture() {
-        micCapture?.stop()
+        val cap = micCapture
         micCapture = null
+        cap?.stop()
         sendControl(JSONObject().apply {
             put("t", "audio_in_stop")
             put("direction", "mic")
@@ -379,6 +440,7 @@ class StreamService : Service() {
         AppState.lastAudioInError = null
         AppState.notifyChanged()
         releaseWakeLockIfIdle()
+        goForeground(currentForegroundType())
         updateNotification()
     }
 
@@ -409,7 +471,13 @@ class StreamService : Service() {
             }
         }, mainHandler)
         acquireWakeLock()
-        val cap = AudioCapture(
+        launchAppsCapture(proj)
+    }
+
+    private fun launchAppsCapture(proj: MediaProjection) {
+        appsCapture?.stop()
+        lateinit var cap: AudioCapture
+        cap = AudioCapture(
             host = AppState.pcHost,
             udpPort = Protocol.UDP_AUDIO_PORT,
             streamId = Protocol.STREAM_PHONE_APPS_TO_PC,
@@ -418,16 +486,12 @@ class StreamService : Service() {
             frameMs = AppState.appsFrameMs,
             projection = proj,
             onStopped = { err ->
-                AppState.phoneAppsActive = false
-                if (err != null) {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        AppState.showNotice(Lang.t("صلاحية الميكروفون مرفوضة"))
-                    } else {
-                        AppState.showNotice(Lang.t("صوت التطبيقات توقف") + ": $err")
+                mainHandler.post {
+                    if (appsCapture === cap) {
+                        stopAppsCapture()
+                        if (err != null) AppState.showNotice(Lang.t("صوت التطبيقات توقف") + ": $err")
                     }
-                } else AppState.notifyChanged()
-                releaseWakeLockIfIdle()
-                updateNotification()
+                }
             },
         )
         appsCapture = cap
@@ -501,8 +565,6 @@ class StreamService : Service() {
                 if (obj.has("name")) AppState.pcName = obj.optString("name", AppState.pcHost)
                 if (obj.has("defaultOutput")) AppState.pcDefaultOutput = obj.optString("defaultOutput", "")
                 if (obj.has("hasVbCable")) AppState.hasVbCable = obj.optBoolean("hasVbCable", false)
-                if (obj.has("streamingPc")) AppState.streamingPc = obj.optBoolean("streamingPc", false)
-                if (obj.has("mutePcWhileStreaming")) AppState.mutePcWhileStreaming = obj.optBoolean("mutePcWhileStreaming", false)
                 if (obj.has("pcVolume")) AppState.pcVolume = obj.optDouble("pcVolume", 0.7).toFloat()
                 if (obj.has("pcMuted")) AppState.pcMuted = obj.optBoolean("pcMuted", false)
                 val audioInError = textOf(obj, "audioInError")
@@ -557,7 +619,7 @@ class StreamService : Service() {
                 while (udpRunning.get()) {
                     sock.receive(pkt)
                     val hdr = Protocol.decodeHeader(pkt.data, pkt.length) ?: continue
-                    if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE) {
+                    if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE && AppState.streamingPc) {
                         player.onPacket(hdr.sampleRate, hdr.channels, pkt.data, Protocol.HEADER_LEN, hdr.payloadLen)
                     }
                 }
@@ -583,6 +645,7 @@ class StreamService : Service() {
                             put("t", "ping")
                             put("ts", System.currentTimeMillis())
                         })
+                        if (++pingCount % 3 == 0) sendControl(JSONObject().put("t", "get_status"))
                     }
                     Thread.sleep(2000)
                 } catch (_: InterruptedException) {

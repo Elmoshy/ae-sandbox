@@ -317,7 +317,16 @@ class ControlTab(private val ctx: Context) {
         }
     }
 
+    private fun enableAll(v: View, on: Boolean) {
+        v.isEnabled = on
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) enableAll(v.getChildAt(i), on)
+        }
+    }
+
     fun render() {
+        enableAll(root, AppState.connected)
+        root.alpha = if (AppState.connected) 1f else 0.4f
         val pct = (AppState.pcVolume * 100).toInt().coerceIn(0, 100)
         volLabel.text = Lang.t("صوت الويندوز") + (if (AppState.pcMuted) " (" + Lang.t("مكتوم") + ")" else "")
         if (!volSlider.isDragging && volSlider.value != pct) volSlider.value = pct

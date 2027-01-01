@@ -32,6 +32,10 @@ class TcpControlClient(
                 s.tcpNoDelay = true
                 s.connect(InetSocketAddress(host, port), 2500)
                 socket = s
+                if (!running.get()) {
+                    s.close()
+                    return@thread
+                }
                 startWriter(s)
                 onConnected()
                 val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))

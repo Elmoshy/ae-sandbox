@@ -143,7 +143,16 @@ class KeyboardTab(private val ctx: Context) {
         root.addView(clearBtn)
     }
 
+    private fun enableAll(v: View, on: Boolean) {
+        v.isEnabled = on
+        if (v is android.view.ViewGroup) {
+            for (i in 0 until v.childCount) enableAll(v.getChildAt(i), on)
+        }
+    }
+
     fun render() {
+        enableAll(root, AppState.connected)
+        root.alpha = if (AppState.connected) 1f else 0.4f
         val err = AppState.lastKeyError
         when {
             !err.isNullOrBlank() -> {
