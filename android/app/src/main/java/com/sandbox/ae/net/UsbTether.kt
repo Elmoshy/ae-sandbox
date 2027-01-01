@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.net
+package com.sandbox.ae.net
 
-import com.elmoshy.aespeaker.core.DiscoveredPc
+import com.sandbox.ae.core.DiscoveredPc
 import java.net.Inet4Address
 import java.net.NetworkInterface
 

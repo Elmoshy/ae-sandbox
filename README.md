@@ -6,7 +6,7 @@
 
 [![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
 [![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows&logoColor=white)](#requirements)
-[![Version](https://img.shields.io/badge/release-1.0.0-9BFF3B)](https://github.com/Elmoshy/ae-sandbox/releases/tag/v1.0.0)
+[![Version](https://img.shields.io/badge/release-1.0.0-9BFF3B)](https://github.com/Elmoshy/ae-sandbox/releases/latest)
 
 ## What it does
 
@@ -22,13 +22,15 @@
 
 ## Downloads
 
-Get the Android APK and Windows installer from the **[Æ SANDBOX 1.0.0 release](https://github.com/Elmoshy/ae-sandbox/releases/tag/v1.0.0)**.
+Get the Android APK and the Windows installer from the **[Æ SANDBOX latest release](https://github.com/Elmoshy/ae-sandbox/releases/latest)**.
 
 | Platform | Package |
 | --- | --- |
-| Android | `AESandbox-1.0.0.apk` |
-| Windows | `AESandbox-Setup-1.0.0.exe` |
-| Windows portable | `AESandbox-Windows-1.0.0.zip` |
+| Android | [`AE-SANDBOX.apk`](https://github.com/Elmoshy/ae-sandbox/releases/download/latest/AE-SANDBOX.apk) |
+| Windows | [`AESandbox-Setup.exe`](https://github.com/Elmoshy/ae-sandbox/releases/download/latest/AESandbox-Setup.exe) |
+| Windows portable | [`AE-SANDBOX-Windows.zip`](https://github.com/Elmoshy/ae-sandbox/releases/download/latest/AE-SANDBOX-Windows.zip) |
+
+The same three files are attached to every versioned release (tags beginning with `v`), so a fixed download link keeps working.
 
 ## Requirements
 

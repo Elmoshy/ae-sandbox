@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.audio
+package com.sandbox.ae.audio
 
 import android.annotation.SuppressLint
 import android.media.AudioAttributes
@@ -9,7 +9,7 @@ import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.os.Process
-import com.elmoshy.aespeaker.core.Protocol
+import com.sandbox.ae.core.Protocol
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -35,7 +35,7 @@ class AudioCapture(
     @SuppressLint("MissingPermission")
     fun start() {
         if (!running.compareAndSet(false, true)) return
-        worker = thread(name = "ae-v2-cap-$streamId", isDaemon = true) {
+        worker = thread(name = "ae-sandbox-cap-$streamId", isDaemon = true) {
             var socket: DatagramSocket? = null
             var err: String? = null
             try { Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO) } catch (_: Throwable) {}

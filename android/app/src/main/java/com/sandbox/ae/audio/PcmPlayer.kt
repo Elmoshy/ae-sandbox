@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.audio
+package com.sandbox.ae.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
@@ -58,7 +58,7 @@ class PcmPlayer {
 
     fun start() {
         if (thread == null) {
-            thread = Thread({ loop() }, "ae-v2-player").also {
+            thread = Thread({ loop() }, "ae-sandbox-player").also {
                 it.isDaemon = true
                 it.start()
             }

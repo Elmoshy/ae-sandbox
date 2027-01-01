@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.core
+package com.sandbox.ae.core
 
 object Protocol {
     const val PROTO_VERSION: Byte = 2
@@ -6,7 +6,7 @@ object Protocol {
     const val UDP_AUDIO_PORT = 48481
     const val UDP_DISCOVERY_PORT = 48482
     const val TCP_PHOTO_PORT = 48483
-    const val DISCOVER_MAGIC = "AESPEAKER_DISCOVER_V2"
+    const val DISCOVER_MAGIC = "AE_SANDBOX_DISCOVER"
 
     const val STREAM_PC_TO_PHONE: Byte = 1
     const val STREAM_PHONE_APPS_TO_PC: Byte = 2

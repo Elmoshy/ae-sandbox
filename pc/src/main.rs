@@ -213,7 +213,7 @@ fn acquire_single_instance(tcp_port: u16) -> bool {
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::core::w;
     unsafe {
-        match CreateMutexW(None, true, w!("Global\\AESpeakerV2Server")) {
+        match CreateMutexW(None, true, w!("Global\\AeSandboxServer")) {
             Ok(h) => {
                 if GetLastError() == ERROR_ALREADY_EXISTS {
                     if is_server_running(tcp_port) {
@@ -235,7 +235,7 @@ fn acquire_single_instance(tcp_port: u16) -> bool {
                         );
                         return false;
                     }
-                    match CreateMutexW(None, true, w!("Local\\AESpeakerV2Server")) {
+                    match CreateMutexW(None, true, w!("Local\\AeSandboxServer")) {
                         Ok(h) => {
                             if GetLastError() == ERROR_ALREADY_EXISTS {
                                 if is_server_running(tcp_port) {
@@ -697,10 +697,10 @@ fn help_text() -> String {
     format!(
         "Æ SANDBOX v{APP_VERSION} Server\n\
          Usage:\n\
-           aespeaker-server [--tcp-port 48480] [--udp-port 48481] [--console]\n\
-           aespeaker-server --status [--console]\n\
-           aespeaker-server --elevated-setup\n\
-           aespeaker-server --help"
+           ae-sandbox-server [--tcp-port 48480] [--udp-port 48481] [--console]\n\
+           ae-sandbox-server --status [--console]\n\
+           ae-sandbox-server --elevated-setup\n\
+           ae-sandbox-server --help"
     )
 }
 

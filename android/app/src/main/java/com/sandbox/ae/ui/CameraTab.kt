@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.content.Context
 import android.graphics.Bitmap
@@ -20,8 +20,8 @@ import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.net.PhotoClient
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.net.PhotoClient
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date

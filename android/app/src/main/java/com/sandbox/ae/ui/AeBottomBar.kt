@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator

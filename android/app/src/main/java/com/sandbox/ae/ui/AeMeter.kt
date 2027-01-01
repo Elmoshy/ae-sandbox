@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
 import android.content.Context
 import android.graphics.Canvas

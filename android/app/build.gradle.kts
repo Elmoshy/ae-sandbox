@@ -4,25 +4,25 @@ plugins {
 }
 
 android {
-    namespace = "com.elmoshy.aespeaker"
+    namespace = "com.sandbox.ae"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.elmoshy.aespeaker.v2"
+        applicationId = "com.sandbox.ae"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20002
+        versionCode = 100000
         versionName = "1.0.0"
     }
 
     signingConfigs {
         create("release") {
-            val path = System.getenv("AESPEAKER_KEYSTORE")
+            val path = System.getenv("AESANDBOX_KEYSTORE")
             if (path != null && file(path).exists()) {
                 storeFile = file(path)
-                storePassword = System.getenv("AESPEAKER_STORE_PASSWORD")
-                keyAlias = System.getenv("AESPEAKER_KEY_ALIAS")
-                keyPassword = System.getenv("AESPEAKER_KEY_PASSWORD")
+                storePassword = System.getenv("AESANDBOX_STORE_PASSWORD")
+                keyAlias = System.getenv("AESANDBOX_KEY_ALIAS")
+                keyPassword = System.getenv("AESANDBOX_KEY_PASSWORD")
             }
         }
     }

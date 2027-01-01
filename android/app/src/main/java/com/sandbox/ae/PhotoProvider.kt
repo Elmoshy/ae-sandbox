@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker
+package com.sandbox.ae
 
 import android.content.ContentProvider
 import android.content.ContentValues

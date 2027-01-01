@@ -1,6 +1,6 @@
 # Æ SANDBOX Protocol
 
-ÆSpeaker v2 separates control and audio cleanly on the local network (LAN or USB tethering).
+Æ SANDBOX separates control and audio cleanly on the local network (LAN or USB tethering).
 The **Windows PC** is always the **server**; the **Android phone** is the **client**.
 
 ## Ports
@@ -15,7 +15,7 @@ The **Windows PC** is always the **server**; the **Android phone** is the **clie
 Phone sends UTF-8 text:
 
 ```text
-AESPEAKER_DISCOVER_V2
+AE_SANDBOX_DISCOVER
 ```
 
 PC responds to the sender address with JSON:
@@ -72,7 +72,7 @@ Fixed 12-byte header followed by interleaved `PCM16LE` samples:
 - `{"t":"key_combo","combo":"ctrl+a"|"ctrl+c"|"ctrl+v"|"ctrl+z"|"ctrl+y"|"alt+tab"}`
 - `{"t":"get_status"}`
 
-Server clamps incoming rates (`16000|24000|32000|44100|48000`), channels (`1|2`), `frameMs` (`5..=40`), and `bufferMs` (`10..=100`), and persists PC render buffer settings in `%LOCALAPPDATA%\AESpeaker\config.json`.
+Server clamps incoming rates (`16000|24000|32000|44100|48000`), channels (`1|2`), `frameMs` (`5..=40`), and `bufferMs` (`10..=100`), and persists PC render buffer settings in `%LOCALAPPDATA%\AESandbox\config.json`.
 
 Future optional addition (not implemented in this round): `stream_pc_pause` / `stream_pc_resume` to avoid the ~200–400 ms WASAPI restart on stop+start.
 

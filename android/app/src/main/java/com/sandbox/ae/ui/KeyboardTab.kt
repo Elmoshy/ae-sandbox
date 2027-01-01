@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.content.Context
 import android.text.Editable
@@ -12,9 +12,9 @@ import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.elmoshy.aespeaker.StreamService
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.core.DiffEngine
+import com.sandbox.ae.StreamService
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.core.DiffEngine
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

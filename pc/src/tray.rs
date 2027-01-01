@@ -352,13 +352,13 @@ pub fn run_tray(
         let cls = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: hinst.into(),
-            lpszClassName: w!("AESpeakerTray"),
+            lpszClassName: w!("AeSandboxTray"),
             ..Default::default()
         };
         let _ = RegisterClassW(&cls);
         let Ok(hwnd) = CreateWindowExW(
             WINDOW_EX_STYLE(0),
-            w!("AESpeakerTray"),
+            w!("AeSandboxTray"),
             w!("Æ SANDBOX"),
             WS_OVERLAPPED,
             0,

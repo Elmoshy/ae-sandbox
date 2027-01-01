@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker
+package com.sandbox.ae
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.Manifest
 import android.app.Activity
@@ -20,15 +20,15 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.ui.AeBottomBar
-import com.elmoshy.aespeaker.ui.AudioTab
-import com.elmoshy.aespeaker.ui.CameraTab
-import com.elmoshy.aespeaker.ui.ControlTab
-import com.elmoshy.aespeaker.ui.KeyboardTab
-import com.elmoshy.aespeaker.ui.AeSheet
-import com.elmoshy.aespeaker.ui.SettingsTab
-import com.elmoshy.aespeaker.ui.Ui
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.ui.AeBottomBar
+import com.sandbox.ae.ui.AudioTab
+import com.sandbox.ae.ui.CameraTab
+import com.sandbox.ae.ui.ControlTab
+import com.sandbox.ae.ui.KeyboardTab
+import com.sandbox.ae.ui.AeSheet
+import com.sandbox.ae.ui.SettingsTab
+import com.sandbox.ae.ui.Ui
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -81,7 +81,7 @@ class MainActivity : Activity() {
         AppState.loadPrefs(this)
         PhotoProvider.cleanupOld(this)
         val savedPhoto = savedInstanceState?.getString(STATE_PENDING_PHOTO)
-            ?: getSharedPreferences("aespeaker_v2", Context.MODE_PRIVATE).getString("pendingPhotoPath", null)
+            ?: getSharedPreferences("ae_sandbox", Context.MODE_PRIVATE).getString("pendingPhotoPath", null)
         if (!savedPhoto.isNullOrBlank()) pendingPhotoFile = File(savedPhoto)
 
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -348,7 +348,7 @@ class MainActivity : Activity() {
             val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val file = File(PhotoProvider.photosDir(this), "SANDBOX_$stamp.jpg")
             pendingPhotoFile = file
-            getSharedPreferences("aespeaker_v2", Context.MODE_PRIVATE).edit()
+            getSharedPreferences("ae_sandbox", Context.MODE_PRIVATE).edit()
                 .putString("pendingPhotoPath", file.absolutePath)
                 .apply()
             val uri = PhotoProvider.uriFor(this, file)
@@ -398,7 +398,7 @@ class MainActivity : Activity() {
             else startService(intent)
         }
         if (requestCode == REQ_CAPTURE) {
-            val sp = getSharedPreferences("aespeaker_v2", Context.MODE_PRIVATE)
+            val sp = getSharedPreferences("ae_sandbox", Context.MODE_PRIVATE)
             val savedPath = pendingPhotoFile?.absolutePath ?: sp.getString("pendingPhotoPath", null)
             sp.edit().remove("pendingPhotoPath").apply()
             if (resultCode == RESULT_OK) {
@@ -439,8 +439,15 @@ class MainActivity : Activity() {
                     if (AppState.autoReconnect && AppState.pcHost.isNotBlank()) {
                         StreamService.instance?.connectTo(AppState.pcHost)
                     } else if (AppState.pcHost.isBlank()) {
+                        if (!AppState.onboarded) {
+                            AppState.onboarded = true
+                            AppState.savePrefs(this@MainActivity)
+                            AppState.showNotice(
+                                Lang.t("شغّل Æ SANDBOX على الكمبيوتر وخلي الجهازين على نفس الشبكة")
+                            )
+                        }
                         kotlin.concurrent.thread(name = "ae-auto-scan", isDaemon = true) {
-                            AppState.discovered = com.elmoshy.aespeaker.net.DiscoveryClient.scan(1200)
+                            AppState.discovered = com.sandbox.ae.net.DiscoveryClient.scan(1200)
                             AppState.notifyChanged()
                         }
                     }

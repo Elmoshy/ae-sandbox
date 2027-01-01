@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.core
+package com.sandbox.ae.core
 
 object Lang {
     @Volatile var en: Boolean = false
@@ -21,6 +21,7 @@ object Lang {
         "المخرج الحالي" to "Current output",
         "مسح" to "Clear",
         "تم إرجاع إعدادات الصوت للافتراضي" to "Audio settings reset to defaults",
+        "شغّل Æ SANDBOX على الكمبيوتر وخلي الجهازين على نفس الشبكة" to "Run Æ SANDBOX on your PC and keep both devices on the same network",
         "صوت الكمبيوتر → الموبايل" to "PC audio → Phone",
         "بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE" to "Direct UDP over WASAPI loopback, no VB-CABLE needed",
         "صوت الموبايل → الكمبيوتر" to "Phone audio → PC",
@@ -40,7 +41,7 @@ object Lang {
         "اتصال" to "Connect",
         "بحث تلقائي" to "Auto search",
         "جاري البحث عن الكمبيوتر في الشبكة..." to "Searching for the PC on the network...",
-        "لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب" to "No server found. Make sure aespeaker-server is running on the laptop",
+        "لم يتم العثور على سيرفر. تأكد من تشغيل ae-sandbox-server على اللاب" to "No server found. Make sure ae-sandbox-server is running on the laptop",
         "صوت الكمبيوتر → الموبايل" to "PC audio → phone",
         "بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE" to "Direct UDP stream over WASAPI loopback, no VB-CABLE needed",
         "تشغيل صوت اللاب على الموبايل" to "Play laptop audio on the phone",

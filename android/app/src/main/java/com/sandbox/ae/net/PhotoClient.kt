@@ -1,10 +1,10 @@
-package com.elmoshy.aespeaker.net
+package com.sandbox.ae.net
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.elmoshy.aespeaker.core.Protocol
+import com.sandbox.ae.core.Protocol
 import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.BufferedReader

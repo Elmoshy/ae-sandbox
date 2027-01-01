@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.core
+package com.sandbox.ae.core
 
 /**
  * Computes the minimal live-typing delta between the previous and current text

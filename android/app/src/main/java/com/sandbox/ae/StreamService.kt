@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker
+package com.sandbox.ae
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.Manifest
 import android.app.Notification
@@ -21,11 +21,11 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
-import com.elmoshy.aespeaker.audio.AudioCapture
-import com.elmoshy.aespeaker.audio.PcmPlayer
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.core.Protocol
-import com.elmoshy.aespeaker.net.TcpControlClient
+import com.sandbox.ae.audio.AudioCapture
+import com.sandbox.ae.audio.PcmPlayer
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.core.Protocol
+import com.sandbox.ae.net.TcpControlClient
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -34,14 +34,14 @@ import kotlin.concurrent.thread
 
 class StreamService : Service() {
     companion object {
-        const val NOTIF_CHANNEL = "aespeaker_v2"
+        const val NOTIF_CHANNEL = "ae_sandbox"
         const val NOTIF_ID = 2001
-        const val ACTION_START_APPS = "com.elmoshy.aespeaker.START_APPS"
-        const val ACTION_TOGGLE_STREAM = "com.elmoshy.aespeaker.TOGGLE_STREAM"
-        const val ACTION_DISCONNECT = "com.elmoshy.aespeaker.DISCONNECT"
-        const val ACTION_TOGGLE_MUTE = "com.elmoshy.aespeaker.TOGGLE_MUTE"
-        const val ACTION_CONNECT = "com.elmoshy.aespeaker.CONNECT"
-        const val ACTION_STOP_SERVICE = "com.elmoshy.aespeaker.STOP_SERVICE"
+        const val ACTION_START_APPS = "com.sandbox.ae.START_APPS"
+        const val ACTION_TOGGLE_STREAM = "com.sandbox.ae.TOGGLE_STREAM"
+        const val ACTION_DISCONNECT = "com.sandbox.ae.DISCONNECT"
+        const val ACTION_TOGGLE_MUTE = "com.sandbox.ae.TOGGLE_MUTE"
+        const val ACTION_CONNECT = "com.sandbox.ae.CONNECT"
+        const val ACTION_STOP_SERVICE = "com.sandbox.ae.STOP_SERVICE"
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
 
@@ -95,7 +95,7 @@ class StreamService : Service() {
         createChannel()
         goForeground(currentForegroundType())
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
-        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aespeaker:v2").apply {
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "ae_sandbox").apply {
             setReferenceCounted(false)
         }
         startUdpReceiver()
@@ -661,7 +661,7 @@ class StreamService : Service() {
 
     private fun startUdpReceiver() {
         if (!udpRunning.compareAndSet(false, true)) return
-        thread(name = "ae-v2-udp-rx", isDaemon = true) {
+        thread(name = "ae-sandbox-udp-rx", isDaemon = true) {
             while (udpRunning.get() && alive.get()) {
                 var activeSocket: DatagramSocket? = null
                 try {
@@ -706,7 +706,7 @@ class StreamService : Service() {
     }
 
     private fun startPingLoop() {
-        pingThread = thread(name = "ae-v2-ping", isDaemon = true) {
+        pingThread = thread(name = "ae-sandbox-ping", isDaemon = true) {
             while (alive.get()) {
                 try {
                     if (AppState.connected) {

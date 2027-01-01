@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.content.Context
 import android.graphics.Color
@@ -15,10 +15,10 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.elmoshy.aespeaker.R
-import com.elmoshy.aespeaker.StreamService
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.net.DiscoveryClient
+import com.sandbox.ae.R
+import com.sandbox.ae.StreamService
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.net.DiscoveryClient
 import kotlin.concurrent.thread
 
 class AudioTab(
@@ -447,7 +447,7 @@ class AudioTab(
             val found = DiscoveryClient.scan(1000)
             AppState.discovered = found
             if (found.isEmpty()) {
-                AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل aespeaker-server على اللاب"))
+                AppState.showNotice(Lang.t("لم يتم العثور على سيرفر. تأكد من تشغيل ae-sandbox-server على اللاب"))
             } else {
                 AppState.showNotice(Lang.t("تم العثور على") + " ${found.size} " + Lang.t("جهاز"))
             }

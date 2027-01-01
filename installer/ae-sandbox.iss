@@ -13,8 +13,8 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=AESandbox-Setup-1.0.0
-SetupIconFile=..\pc\assets\aespeaker.ico
+OutputBaseFilename=AESandbox-Setup
+SetupIconFile=..\pc\assets\aesandbox.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
 Compression=lzma2/max
@@ -44,18 +44,18 @@ Name: "{group}\{#AppName} live log"; Filename: "http://127.0.0.1:48484/"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AESpeakerV2Server /F"; Flags: runhidden; StatusMsg: "Removing the previous startup entry..."
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AeSandboxServer /F"; Flags: runhidden; StatusMsg: "Removing the previous startup entry..."
 Filename: "{app}\{#AppExe}"; Parameters: "--elevated-setup"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Registering startup..."
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AESpeakerV2Server /F"; Flags: runhidden; RunOnceId: "DelAutostart"
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AeSandboxServer /F"; Flags: runhidden; RunOnceId: "DelAutostart"
 
 [Code]
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
   begin
-    MsgBox('Your settings and logs stay in %LOCALAPPDATA%\AESpeaker and your photos in Pictures\Æ SANDBOX.', mbInformation, MB_OK);
+    MsgBox('Your settings and logs stay in %LOCALAPPDATA%\AESandbox and your photos in Pictures\Æ SANDBOX.', mbInformation, MB_OK);
   end;
 end;

@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.animation.ValueAnimator
 import android.content.Context
@@ -14,7 +14,7 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
-import com.elmoshy.aespeaker.R
+import com.sandbox.ae.R
 
 class AeSettingRow(
     ctx: Context,

@@ -1,6 +1,6 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
-import com.elmoshy.aespeaker.core.Lang
+import com.sandbox.ae.core.Lang
 
 import android.content.Context
 import android.graphics.Color
@@ -9,8 +9,8 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import com.elmoshy.aespeaker.core.AppState
-import com.elmoshy.aespeaker.core.Protocol
+import com.sandbox.ae.core.AppState
+import com.sandbox.ae.core.Protocol
 
 class SettingsTab(
     private val ctx: Context,
@@ -46,7 +46,7 @@ class SettingsTab(
         headCol.addView(LinearLayout(ctx).apply { layoutParams = LinearLayout.LayoutParams(1, Ui.dp(ctx, 4)) })
         headCol.addView(Ui.label(ctx, Lang.t("إعدادات التطبيق"), 16.5f, Ui.TEXT, bold = true))
         headRow.addView(headCol)
-        headRow.addView(Ui.mono(ctx, "v2", 9.5f, Ui.MUTED))
+        headRow.addView(Ui.mono(ctx, "1.0.0", 9.5f, Ui.MUTED))
         headCard.addView(headRow)
         body.addView(headCard)
 
@@ -176,7 +176,7 @@ class SettingsTab(
         aboutRow.addView(Ui.label(ctx, Lang.t("عن التطبيق"), 14.5f, Ui.TEXT, bold = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         })
-        aboutRow.addView(Ui.mono(ctx, "v2 · Æ SANDBOX", 9.5f, Ui.MUTED))
+        aboutRow.addView(Ui.mono(ctx, "1.0.0 · Æ SANDBOX", 9.5f, Ui.MUTED))
         aboutCard.addView(aboutRow)
         aboutCard.addView(Ui.label(ctx, Lang.t("عميل الأندرويد لسيرفر الويندوز — Elmoshy"), 11f, Ui.MUTED).apply {
             layoutParams = LinearLayout.LayoutParams(

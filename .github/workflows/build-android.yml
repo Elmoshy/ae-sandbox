@@ -29,26 +29,33 @@ jobs:
           KEYSTORE_B64: ${{ secrets.KEYSTORE }}
         run: |
           if [ -n "$KEYSTORE_B64" ]; then
-            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/aespeaker.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$GITHUB_WORKSPACE/aesandbox.jks"
           fi
 
       - name: Build release APK
         working-directory: android
         env:
-          AESPEAKER_KEYSTORE: ${{ github.workspace }}/aespeaker.jks
-          AESPEAKER_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          AESPEAKER_KEY_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
-          AESPEAKER_KEY_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
+          AESANDBOX_KEYSTORE: ${{ github.workspace }}/aesandbox.jks
+          AESANDBOX_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          AESANDBOX_KEY_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+          AESANDBOX_KEY_PASSWORD: ${{ secrets.KEYSTORE_ALIAS_PASSWORD }}
         run: gradle assembleRelease --stacktrace
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk AESandbox-1.0.0.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk AE-SANDBOX.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AESandbox-Android-1.0.0
-          path: AESandbox-1.0.0.apk
+          name: AE-SANDBOX-Android
+          path: AE-SANDBOX.apk
           archive: false
+
+      - name: Publish to the latest release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Æ SANDBOX (latest)" --notes "Latest automated build of Æ SANDBOX." || true
+          gh release upload latest AE-SANDBOX.apk --clobber || { sleep 20; gh release upload latest AE-SANDBOX.apk --clobber; }
 
       - name: Publish versioned release
         if: startsWith(github.ref, 'refs/tags/')
@@ -56,4 +63,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "Æ SANDBOX ${GITHUB_REF_NAME#v}" --notes "Æ SANDBOX ${GITHUB_REF_NAME#v}"
-          gh release upload "${GITHUB_REF_NAME}" AESandbox-1.0.0.apk --clobber
+          gh release upload "${GITHUB_REF_NAME}" AE-SANDBOX.apk --clobber

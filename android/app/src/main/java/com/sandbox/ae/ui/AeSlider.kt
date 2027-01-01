@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
 import android.animation.ValueAnimator
 import android.content.Context

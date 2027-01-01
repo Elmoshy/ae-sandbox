@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
 import android.app.Activity
 import android.graphics.Color
@@ -79,7 +79,7 @@ class AeSheet(private val activity: Activity) {
         panel.addView(body)
         buildBody(body)
 
-        val save = Ui.bigButton(ctx, com.elmoshy.aespeaker.core.Lang.t("تم"), primary = true, hDp = 46) {
+        val save = Ui.bigButton(ctx, com.sandbox.ae.core.Lang.t("تم"), primary = true, hDp = 46) {
             onSave()
             dismiss()
         }.apply {

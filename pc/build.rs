@@ -2,7 +2,7 @@ fn main() {
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         let mut res = winresource::WindowsResource::new();
-        res.set_icon("assets/aespeaker.ico");
+        res.set_icon("assets/aesandbox.ico");
         res.set("ProductName", "Æ SANDBOX");
         res.set("FileDescription", "Æ SANDBOX");
         res.set("CompanyName", "Elmoshy");

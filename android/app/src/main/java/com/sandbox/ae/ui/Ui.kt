@@ -1,7 +1,7 @@
-package com.elmoshy.aespeaker.ui
+package com.sandbox.ae.ui
 
 import android.content.Context
-import com.elmoshy.aespeaker.R
+import com.sandbox.ae.R
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable

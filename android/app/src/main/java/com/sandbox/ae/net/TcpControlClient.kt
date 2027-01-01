@@ -1,4 +1,4 @@
-package com.elmoshy.aespeaker.net
+package com.sandbox.ae.net
 
 import org.json.JSONObject
 import java.io.BufferedReader

@@ -1,13 +1,13 @@
 [package]
-name = "aespeaker-server"
-version = "2.0.0"
+name = "ae-sandbox-server"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.85"
-description = "ÆSpeaker v2 Server"
+description = "Æ SANDBOX server"
 license = "MIT"
 
 [[bin]]
-name = "aespeaker-server"
+name = "ae-sandbox-server"
 path = "src/main.rs"
 
 [dependencies]

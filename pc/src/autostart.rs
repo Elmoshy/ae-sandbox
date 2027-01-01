@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-pub const TASK_NAME: &str = "AESpeakerV2Server";
+pub const TASK_NAME: &str = "AeSandboxServer";
 const RUN_SUBKEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 const CACHE_TTL: Duration = Duration::from_secs(60);
 
@@ -300,7 +300,7 @@ pub fn read_run_key() -> Option<String> {
         RegGetValueW(
             HKEY_CURRENT_USER,
             PCWSTR(subkey.as_ptr()),
-            w!("AESpeakerV2Server"),
+            w!("AeSandboxServer"),
             RRF_RT_REG_SZ,
             None,
             Some(buf.as_mut_ptr() as *mut c_void),
@@ -335,7 +335,7 @@ pub fn write_run_key(exe: &Path) -> Result<(), String> {
         RegSetKeyValueW(
             HKEY_CURRENT_USER,
             PCWSTR(subkey.as_ptr()),
-            w!("AESpeakerV2Server"),
+            w!("AeSandboxServer"),
             REG_SZ.0,
             Some(wide.as_ptr() as *const c_void),
             (wide.len() * 2) as u32,
@@ -362,7 +362,7 @@ pub fn delete_run_key() {
         let _ = RegDeleteKeyValueW(
             HKEY_CURRENT_USER,
             PCWSTR(subkey.as_ptr()),
-            w!("AESpeakerV2Server"),
+            w!("AeSandboxServer"),
         );
     }
 }
@@ -426,7 +426,7 @@ pub fn invalidate_cache() {
 pub fn register(exe: &Path) -> Result<(), String> {
     if is_temporary_path(exe) {
         let msg = format!(
-            "autostart refused: temporary path {} (move aespeaker-server.exe to a permanent folder such as C:\\AESpeaker and start it again)",
+            "autostart refused: temporary path {} (move ae-sandbox-server.exe to a permanent folder such as C:\\AESandbox and start it again)",
             exe.to_string_lossy()
         );
         log::log_error(&msg);
@@ -514,7 +514,7 @@ pub fn register(exe: &Path) -> Result<(), String> {
         }
         Ok((code, out)) => {
             let msg = format!(
-                "autostart register failed code={code} {} (move aespeaker-server.exe to a permanent folder and run it once as administrator, then enable Start with Windows again)",
+                "autostart register failed code={code} {} (move ae-sandbox-server.exe to a permanent folder and run it once as administrator, then enable Start with Windows again)",
                 out.trim()
             );
             log::log_error(&msg);
@@ -678,7 +678,7 @@ pub fn set_enabled(on: bool, exe: &Path) -> Result<(), String> {
     }
     if is_temporary_path(exe) {
         let msg = format!(
-            "autostart refused: temporary path {} (move aespeaker-server.exe to a permanent folder such as C:\\AESpeaker and start it again)",
+            "autostart refused: temporary path {} (move ae-sandbox-server.exe to a permanent folder such as C:\\AESandbox and start it again)",
             exe.to_string_lossy()
         );
         log::log_error(&msg);

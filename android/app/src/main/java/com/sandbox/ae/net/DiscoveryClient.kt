@@ -1,7 +1,7 @@
-package com.elmoshy.aespeaker.net
+package com.sandbox.ae.net
 
-import com.elmoshy.aespeaker.core.DiscoveredPc
-import com.elmoshy.aespeaker.core.Protocol
+import com.sandbox.ae.core.DiscoveredPc
+import com.sandbox.ae.core.Protocol
 import org.json.JSONObject
 import java.net.DatagramPacket
 import java.net.DatagramSocket
