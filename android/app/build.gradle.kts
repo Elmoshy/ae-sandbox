@@ -11,8 +11,8 @@ android {
         applicationId = "com.elmoshy.aespeaker.v2"
         minSdk = 26
         targetSdk = 34
-        versionCode = 20001
-        versionName = "2.0.1"
+        versionCode = 10000
+        versionName = "1.0.0"
     }
 
     signingConfigs {
@@ -44,4 +44,3 @@ android {
         jvmTarget = "17"
     }
 }
-// Zero external dependencies: pure Android SDK + Kotlin stdlib.
