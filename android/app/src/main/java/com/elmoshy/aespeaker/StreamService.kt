@@ -65,6 +65,7 @@ class StreamService : Service() {
 
     @Volatile private var wantConnection = false
     @Volatile private var shuttingDown = false
+    @Volatile private var pcStreamWanted = false
     @Volatile private var targetHost = ""
     @Volatile private var targetPort = Protocol.TCP_CONTROL_PORT
     private var reconnectAttempt = 0
@@ -79,7 +80,6 @@ class StreamService : Service() {
         instance = this
         AppState.loadPrefs(this)
         player.gain = AppState.phoneGain
-        player.start()
         createChannel()
         goForeground(currentForegroundType())
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
@@ -88,7 +88,7 @@ class StreamService : Service() {
         }
         startUdpReceiver()
         startPingLoop()
-        if (AppState.pcHost.isNotBlank()) {
+        if (AppState.autoReconnect && AppState.pcHost.isNotBlank()) {
             connectTo(AppState.pcHost)
         }
     }
@@ -180,6 +180,7 @@ class StreamService : Service() {
         wakeLock = null
         AppState.connected = false
         AppState.reconnecting = false
+        pcStreamWanted = false
         AppState.streamingPc = false
         AppState.phoneAppsActive = false
         AppState.phoneMicActive = false
@@ -206,9 +207,29 @@ class StreamService : Service() {
         }, 400)
     }
 
+    private fun isLanAddress(host: String): Boolean {
+        val parts = host.split(".")
+        if (parts.size != 4) return false
+        val a = parts[0].toIntOrNull() ?: return false
+        val b = parts[1].toIntOrNull() ?: return false
+        return when {
+            a == 10 -> true
+            a == 192 && b == 168 -> true
+            a == 172 && b in 16..31 -> true
+            a == 169 && b == 254 -> true
+            a == 127 -> true
+            a == 100 && b in 64..127 -> true
+            else -> false
+        }
+    }
+
     fun connectTo(host: String, port: Int = Protocol.TCP_CONTROL_PORT) {
         val clean = host.trim()
         if (clean.isEmpty()) return
+        if (!isLanAddress(clean)) {
+            AppState.showNotice(Lang.t("العنوان لازم يكون على الشبكة المحلية (Wi-Fi أو USB)"))
+            return
+        }
         targetHost = clean
         targetPort = port
         wantConnection = true
@@ -269,6 +290,9 @@ class StreamService : Service() {
     fun disconnect() {
         wantConnection = false
         mainHandler.removeCallbacks(reconnectRunnable)
+        pcStreamWanted = false
+        stopMicCapture()
+        stopAppsCapture()
         stopPcStream()
         tcp?.stop()
         tcp = null
@@ -280,8 +304,11 @@ class StreamService : Service() {
     }
 
     fun startPcStream() {
+        pcStreamWanted = true
+        AppState.streamingPc = true
         player.gain = AppState.phoneGain
         player.begin(AppState.pcBufMs)
+        player.start()
         acquireWakeLock()
         sendControl(JSONObject().apply {
             put("t", "stream_pc_start")
@@ -291,9 +318,12 @@ class StreamService : Service() {
             put("bufferMs", AppState.pcBufMs)
             put("mutePc", AppState.mutePcWhileStreaming)
         })
+        AppState.notifyChanged()
+        updateNotification()
     }
 
     fun stopPcStream() {
+        pcStreamWanted = false
         player.stop()
         AppState.streamingPc = false
         sendControl(JSONObject().put("t", "stream_pc_stop"))
@@ -501,7 +531,11 @@ class StreamService : Service() {
                 if (obj.has("name")) AppState.pcName = obj.optString("name", AppState.pcHost)
                 if (obj.has("defaultOutput")) AppState.pcDefaultOutput = obj.optString("defaultOutput", "")
                 if (obj.has("hasVbCable")) AppState.hasVbCable = obj.optBoolean("hasVbCable", false)
-                if (obj.has("streamingPc")) AppState.streamingPc = obj.optBoolean("streamingPc", false)
+                if (obj.has("streamingPc") && !obj.optBoolean("streamingPc", false) && AppState.streamingPc) {
+                    pcStreamWanted = false
+                    player.stop()
+                    AppState.streamingPc = false
+                }
                 if (obj.has("mutePcWhileStreaming")) AppState.mutePcWhileStreaming = obj.optBoolean("mutePcWhileStreaming", false)
                 if (obj.has("pcVolume")) AppState.pcVolume = obj.optDouble("pcVolume", 0.7).toFloat()
                 if (obj.has("pcMuted")) AppState.pcMuted = obj.optBoolean("pcMuted", false)
@@ -557,7 +591,7 @@ class StreamService : Service() {
                 while (udpRunning.get()) {
                     sock.receive(pkt)
                     val hdr = Protocol.decodeHeader(pkt.data, pkt.length) ?: continue
-                    if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE) {
+                    if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE && pcStreamWanted) {
                         player.onPacket(hdr.sampleRate, hdr.channels, pkt.data, Protocol.HEADER_LEN, hdr.payloadLen)
                     }
                 }
