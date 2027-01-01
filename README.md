@@ -1,45 +1,77 @@
 # Æ SANDBOX
 
-A clean, modular rewrite inspired by **Audio Share**'s calm architecture, extended with the exact extras you wanted:
+**Turn your phone into an extension of your Windows PC.**
 
-- **PC → Phone audio:** Raw UDP (`48481`) via **WASAPI Loopback** directly from your normal Windows speakers (no VB-CABLE needed, optional auto-mute of PC speakers while streaming).
-- **Phone Apps → PC speakers:** Android `AudioPlaybackCapture` over UDP → **WASAPI Render** directly to PC speakers (no VB-CABLE needed).
-- **Phone Mic → PC apps (optional):** UDP → `CABLE Input` (VB-CABLE) only for microphone input so it never conflicts with PC playback. Both VB-CABLE endpoints remain enabled (option a) because disabling `CABLE Input` would break `Phone Mic → PC` rendering.
-- **Per-direction quality & buffer tuning:** Collapsible settings rows for sample rate (`16k` / `24k` / `32k` / `44.1k` / `48k`), mono/stereo, `frameMs`, and `bufferMs` persisted per direction.
-- **PC Control tab:** Windows master volume slider with percentage in the header, mute, media keys (`Prev` / `Play-Pause` / `Next`), `Lock`, `Screen Off`, and `Sleep`.
-- **Live Keyboard tab:** Character-by-character typing (Arabic & English) and instant Backspace via common-prefix diffing over low-latency TCP (`48480`) with auto-reconnect, acks, and shortcut strip. Windows UIPI blocks injected input into elevated (Run as administrator) windows unless `aespeaker-server.exe` is also run elevated.
-- **Self-installing Windows tray server (no scripts):** Windowless GUI subsystem build with a single-instance mutex (`Global\` with `Local\` fallback), self-verifying Task Scheduler registration (`AESpeakerV2Server`), crash guard (5 crashes in 10 min → safe mode in tray), silent VB-CABLE install helper (when `VBCABLE_Setup_x64.exe` is placed beside the exe), system tray menu (`Start with Windows`, `Install VB-CABLE`, log path, `Open log`, `Status`, `Restart` in safe mode, `Quit`), and rotated logs at `%LOCALAPPDATA%\AESpeaker\server.log` (1 MB rotation).
-- **Live Camera tab (TCP `48483`):** Capture a photo directly on the phone, preview it, and send it straight into `%USERPROFILE%\Pictures\Æ SANDBOX\` (customizable subfolder, auto-created if missing) with an optional auto-send toggle and Windows tray confirmation balloon.
-- **Phone Apps → PC stutter fix:** Pre-buffer gate before draining to WASAPI, larger packet channel queue, raised `AudioRecord` thread priority (`THREAD_PRIORITY_AUDIO`), and a longer active-stream timeout.
-- **Notification controls:** Pause/resume, full disconnect, and laptop mute toggle directly from the lock screen notification.
+Æ SANDBOX connects Android and Windows over your local network, bringing audio, device controls, keyboard input and camera capture together in one lightweight desktop-and-mobile companion.
 
-## Structure
+[![Android](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#requirements)
+[![Windows](https://img.shields.io/badge/Windows-10%2F11-0078D4?logo=windows&logoColor=white)](#requirements)
+[![Version](https://img.shields.io/badge/release-1.0.0-9BFF3B)](https://github.com/Elmoshy/ae-sandbox/releases/tag/v1.0.0)
 
-- `pc/` — Lightweight Rust tray server (`aespeaker-server.exe`)
-  - `src/protocol.rs` — 12-byte UDP header codec + unit tests
-  - `src/discovery.rs` — UDP `48482` auto-discovery responder (cached device probe)
-  - `src/audio_out.rs` — PC → Phone WASAPI Loopback
-  - `src/audio_in.rs` — Phone Apps → PC speakers & Phone Mic → VB-CABLE
-  - `src/control.rs` — Master volume, mute, media keys, lock/screen-off/sleep
-  - `src/keyboard.rs` — `SendInput` Unicode, Backspace bursts, named keys, combos
-  - `src/autostart.rs` — Self-verifying Task Scheduler XML + HKCU Run fallback
-  - `src/guard.rs` — Crash guard (`run.json`, `guard.json`, safe mode, `EXIT` logs)
-  - `src/vbcable.rs` — Silent VB-CABLE installer wrapper
-  - `src/log.rs` — Rotated file logger + `%LOCALAPPDATA%\AESpeaker\` paths
-  - `src/photo.rs` — TCP `48483` photo receiver saving atomically to `%USERPROFILE%\Pictures\<folder>\`
-  - `src/tray.rs` — Raw Win32 `Shell_NotifyIconW` system tray icon, `Open Pictures`, and balloons
-  - `src/main.rs` — Single-instance windowless entrypoint, `--elevated-setup`, `--status`, TCP `48480` NDJSON server
-- `android/` — Zero-dependency pure Android SDK + Kotlin app (AMOLED dark/lime, `AeBottomBar`, `AeSettingRow`, `AeSlider`, `AeSwitch`)
-- `docs/PROTOCOL.md` — Full wire protocol reference
-- `.github/workflows/` — Ready-to-run CI builds for Windows EXE and Android APK
+## What it does
 
-## Quick Start
+- **PC audio to phone** — Listen to your Windows system audio on your Android device using WASAPI loopback and low-latency UDP streaming.
+- **Phone audio to PC** — Route supported Android app playback to your Windows speakers.
+- **Phone microphone to PC** — Send the phone microphone to Windows applications through the supported virtual-audio route.
+- **Live keyboard** — Type from your phone into Windows, including Arabic and English text, backspace and common shortcuts.
+- **PC controls** — Adjust system volume, mute, control media playback, lock the computer, turn off the display or request sleep.
+- **Camera transfer** — Capture a photo on the phone and send it directly to a folder on the PC.
+- **Audio tuning** — Adjust supported sample rates, channel mode and buffering for each audio direction.
+- **Automatic discovery** — Find the PC on the local network without manually entering its address.
+- **Windows tray service** — Keep the receiver available from the system tray, with startup and status options.
 
-1. Push this folder to a GitHub repo (`main` branch) to run **Build Windows Server** and **Build Android APK** in GitHub Actions.
-2. Unpack `AESpeaker-v2-Windows.zip` into a permanent folder (not `Downloads` or `Temp`). Right-click `aespeaker-server.exe` → **Run as administrator** once to register `AESpeakerV2Server` and optionally install VB-CABLE (if `VBCABLE_Setup_x64.exe` is beside the exe). Future runs need no admin prompt, and no PowerShell scripts are required.
-3. Install `AESpeaker-v2.apk` on your phone, tap **بحث تلقائي**, select your PC, and enjoy!
+## Downloads
 
-## Notes
+Get the Android APK and Windows installer from the **[Æ SANDBOX 1.0.0 release](https://github.com/Elmoshy/ae-sandbox/releases/tag/v1.0.0)**.
 
-- **VB-CABLE endpoints:** This build keeps both `CABLE Input` and `CABLE Output` enabled (option a) so `Phone Mic → PC` works normally. Windows provides no supported API to hide an enabled playback endpoint.
-- **Logs & status:** `%LOCALAPPDATA%\AESpeaker\server.log`, `status.json`, `setup.json`, `config.json`, `guard.json`.
+| Platform | Package |
+| --- | --- |
+| Android | `AESandbox-1.0.0.apk` |
+| Windows | `AESandbox-Setup-1.0.0.exe` |
+| Windows portable | `AESandbox-Windows-1.0.0.zip` |
+
+## Requirements
+
+### Android
+- Android 8.0 (API 26) or later.
+- Phone and PC connected to the same local network for automatic discovery and streaming.
+- Android's audio playback capture is subject to the source app's capture policy; some apps do not allow their audio to be captured.
+
+### Windows
+- Windows 10 or Windows 11, 64-bit.
+- A working audio device.
+- Windows Firewall permission for local-network communication when prompted.
+- VB-CABLE is required for the phone-microphone-to-PC virtual input route. Other audio directions use Windows audio interfaces directly.
+
+## Getting started
+
+1. Download and install the Windows setup package.
+2. Install the APK on your Android phone.
+3. Open Æ SANDBOX on both devices.
+4. Make sure both devices are connected to the same local network.
+5. Use automatic discovery on the phone and select your PC.
+6. Open the feature tab you want and start using it.
+
+If automatic discovery cannot find the PC, check that both devices are on the same network and that Windows Firewall allows Æ SANDBOX.
+
+## Project layout
+
+```text
+android/                 Android application (Kotlin)
+pc/                      Windows companion service (Rust)
+docs/                    Protocol and technical documentation
+installer/               Windows installer definition
+.github/workflows/       Automated Android and Windows builds
+```
+
+## Build pipeline
+
+The project uses GitHub Actions to test and build the Windows companion and Android APK. Pushes to the default branch run the build workflows; version tags beginning with `v` can be used for versioned releases.
+
+## Privacy and network
+
+Æ SANDBOX is designed for communication between your own devices over a local network. Audio, keyboard, control and camera data are sent between the paired phone and PC using the project's local communication protocols. Keep the devices on a trusted network and review Windows Firewall permissions before use.
+
+## License
+
+See the repository's license file for the terms that apply to this project.
