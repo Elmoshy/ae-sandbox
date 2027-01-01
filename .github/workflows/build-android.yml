@@ -42,20 +42,18 @@ jobs:
         run: gradle assembleRelease --stacktrace
 
       - name: Rename APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk AESpeaker-v2.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk AESandbox-1.0.0.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AESpeaker-v2-APK
-          path: AESpeaker-v2.apk
+          name: AESandbox-Android-1.0.0
+          path: AESandbox-1.0.0.apk
           archive: false
 
-      - name: Publish to v2-latest release
+      - name: Publish versioned release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          if ! gh release view v2-latest >/dev/null 2>&1; then
-            gh release create v2-latest --title "AESpeaker v2 (latest)" --notes "Latest automated v2 builds." >/dev/null 2>&1 || true
-          fi
-          gh release view v2-latest >/dev/null
-          gh release upload v2-latest AESpeaker-v2.apk --clobber || { sleep 20; gh release upload v2-latest AESpeaker-v2.apk --clobber; }
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "Æ SANDBOX ${GITHUB_REF_NAME#v}" --notes "Æ SANDBOX ${GITHUB_REF_NAME#v}"
+          gh release upload "${GITHUB_REF_NAME}" AESandbox-1.0.0.apk --clobber
