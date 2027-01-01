@@ -20,6 +20,7 @@ object Lang {
         "آخر سكرين شوت" to "Last screenshot",
         "المخرج الحالي" to "Current output",
         "مسح" to "Clear",
+        "تم إرجاع إعدادات الصوت للافتراضي" to "Audio settings reset to defaults",
         "صوت الكمبيوتر → الموبايل" to "PC audio → Phone",
         "بث UDP مباشر عبر WASAPI Loopback بدون VB-CABLE" to "Direct UDP over WASAPI loopback, no VB-CABLE needed",
         "صوت الموبايل → الكمبيوتر" to "Phone audio → PC",

@@ -49,6 +49,12 @@ class StreamService : Service() {
             private set
 
         private val RECONNECT_DELAYS_MS = longArrayOf(500L, 1000L, 2000L, 4000L, 5000L)
+
+        val PC_RATES = intArrayOf(16000, 24000, 32000, 44100, 48000)
+        const val DEFAULT_PC_RATE = 24000
+        const val DEFAULT_PC_CHANNELS = 2
+        const val DEFAULT_PC_FRAME_MS = 20
+        const val DEFAULT_PC_BUF_MS = 40
     }
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -80,7 +86,11 @@ class StreamService : Service() {
         super.onCreate()
         instance = this
         AppState.loadPrefs(this)
+        normalizePcPrefs(false)
         player.gain = AppState.phoneGain
+        player.onBuildFailed = { reason ->
+            mainHandler.post { onPlayerInitFailed(reason) }
+        }
         player.start()
         createChannel()
         goForeground(currentForegroundType())
@@ -315,6 +325,7 @@ class StreamService : Service() {
             return
         }
         resumePc = true
+        normalizePcPrefs(false)
         player.gain = AppState.phoneGain
         player.begin(AppState.pcBufMs)
         AppState.streamingPc = true
@@ -375,9 +386,49 @@ class StreamService : Service() {
 
     fun applyPcBuffer(ms: Int) {
         AppState.pcBufMs = ms.coerceIn(20, 150)
-        player.targetMs = AppState.pcBufMs
+        player.updateTargetMs(AppState.pcBufMs)
         AppState.savePrefs(this)
         AppState.notifyChanged()
+    }
+
+    /** Keeps the saved PC audio settings inside what both ends can actually play. */
+    private fun normalizePcPrefs(forceDefaults: Boolean) {
+        var changed = false
+        if (forceDefaults || AppState.pcRate !in PC_RATES) {
+            AppState.pcRate = DEFAULT_PC_RATE; changed = true
+        }
+        if (forceDefaults || AppState.pcChannels !in 1..2) {
+            AppState.pcChannels = DEFAULT_PC_CHANNELS; changed = true
+        }
+        if (forceDefaults || AppState.pcFrameMs !in 5..40) {
+            AppState.pcFrameMs = DEFAULT_PC_FRAME_MS; changed = true
+        }
+        if (forceDefaults || AppState.pcBufMs !in 20..150) {
+            AppState.pcBufMs = DEFAULT_PC_BUF_MS; changed = true
+        }
+        if (changed) {
+            android.util.Log.w(
+                "AeStream",
+                "PC audio settings out of range, using defaults: ${AppState.pcRate}Hz/${AppState.pcChannels}ch/${AppState.pcFrameMs}ms/${AppState.pcBufMs}ms buffer"
+            )
+            AppState.savePrefs(this)
+        }
+    }
+
+    /** Last resort: a format the phone cannot open never leaves the user silent. */
+    private fun onPlayerInitFailed(reason: String) {
+        val atDefaults = AppState.pcRate == DEFAULT_PC_RATE &&
+            AppState.pcChannels == DEFAULT_PC_CHANNELS &&
+            AppState.pcFrameMs == DEFAULT_PC_FRAME_MS &&
+            AppState.pcBufMs == DEFAULT_PC_BUF_MS
+        android.util.Log.w("AeStream", "PC audio could not open ($reason); already at defaults=$atDefaults")
+        // If the defaults fail too, restarting again would only loop. Keep the
+        // log entry and leave the stream alone.
+        if (atDefaults) return
+        normalizePcPrefs(true)
+        AppState.showNotice(Lang.t("تم إرجاع إعدادات الصوت للافتراضي"))
+        AppState.notifyChanged()
+        if (AppState.streamingPc) startPcStream()
     }
 
     fun sendAudioInCfg(direction: String, rate: Int, channels: Int, frameMs: Int, bufferMs: Int) {

@@ -2,20 +2,25 @@ package com.elmoshy.aespeaker.audio
 
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import android.os.Process
+import android.util.Log
 import java.util.Arrays
 import kotlin.math.max
 import kotlin.math.min
 
 class PcmPlayer {
     companion object {
+        private const val TAG = "AePcmPlayer"
         const val MIN_TARGET_MS = 20
         const val MAX_GROWTH_MS = 80
         const val GROW_STEP_MS = 5
         const val SHRINK_STEP_MS = 1
         const val SHRINK_AFTER_MS = 3000L
+        private const val BUILD_RETRY_MS = 150L
+        private const val MAX_BUILD_FAILURES = 4
     }
 
     private val lock = Object()
@@ -33,6 +38,13 @@ class PcmPlayer {
     @Volatile var bufferedMs = 0
         private set
 
+    /** Called from the player thread when a format cannot be built at all, so the
+     *  owner can fall back to known-good settings instead of staying silent. */
+    @Volatile var onBuildFailed: ((String) -> Unit)? = null
+
+    @Volatile var lastBuildError: String? = null
+        private set
+
     private var active = false
     private var playing = false
     private var underrunStreak = 0
@@ -40,6 +52,8 @@ class PcmPlayer {
     private var adaptiveMs = 30
     private var lastUnderrunAt = 0L
     private var lastShrinkAt = 0L
+    private var buildFailures = 0
+    private var fallbackFired = false
     private var thread: Thread? = null
 
     fun start() {
@@ -51,6 +65,11 @@ class PcmPlayer {
         }
     }
 
+    /**
+     * (Re)arms playback. Every call tears the AudioTrack down and builds a fresh
+     * one with the current packet format, so a settings change is a clean
+     * stop -> recreate -> resume instead of a stale track that keeps draining.
+     */
     fun begin(targetBufferMs: Int) {
         synchronized(lock) {
             targetMs = targetBufferMs.coerceIn(MIN_TARGET_MS, 150)
@@ -60,7 +79,23 @@ class PcmPlayer {
             bufferedMs = 0
             lastUnderrunAt = 0L
             lastShrinkAt = System.currentTimeMillis()
+            buildFailures = 0
+            fallbackFired = false
+            configDirty = true
             active = true
+            lock.notifyAll()
+        }
+    }
+
+    /** Applies a new jitter buffer to the running pipeline without a restart. */
+    fun updateTargetMs(targetBufferMs: Int) {
+        val v = targetBufferMs.coerceIn(MIN_TARGET_MS, 150)
+        synchronized(lock) {
+            targetMs = v
+            if (active) {
+                adaptiveMs = v
+                waitStart = 0L
+            }
             lock.notifyAll()
         }
     }
@@ -145,18 +180,52 @@ class PcmPlayer {
                 }
                 if (rebuild) {
                     try { track?.pause(); track?.flush(); track?.release() } catch (_: Throwable) {}
-                    track = buildTrack(r, ch)
+                    track = null
+                    builtRate = 0; builtCh = 0
+                    val built = buildTrack(r, ch)
+                    if (built == null) {
+                        val reason = lastBuildError ?: "unknown"
+                        var notify = false
+                        synchronized(lock) {
+                            playing = false; waitStart = 0L; underrunStreak = 0
+                            buildFailures++
+                            if (!fallbackFired && buildFailures >= MAX_BUILD_FAILURES) {
+                                fallbackFired = true
+                                buildFailures = 0
+                                notify = true
+                            }
+                        }
+                        Log.w(TAG, "AudioTrack for ${r}Hz/${ch}ch not built: $reason")
+                        if (notify) {
+                            Log.w(TAG, "no usable AudioTrack for ${r}Hz/${ch}ch after $MAX_BUILD_FAILURES tries, asking for a fallback")
+                            try { onBuildFailed?.invoke("${r}Hz/${ch}ch $reason") } catch (t: Throwable) {
+                                Log.w(TAG, "fallback callback failed: ${t.message}")
+                            }
+                        }
+                        Thread.sleep(BUILD_RETRY_MS)
+                        continue
+                    }
+                    synchronized(lock) {
+                        buildFailures = 0
+                        playing = false; underrunStreak = 0; waitStart = 0L
+                    }
+                    track = built
                     builtRate = r; builtCh = ch
-                    chunk = ShortArray((r / 200) * ch)
-                    synchronized(lock) { playing = false; underrunStreak = 0; waitStart = 0L }
-                    try { track?.play() } catch (_: Throwable) {}
+                    chunk = ShortArray(max((r / 200) * ch, ch))
+                    Log.i(TAG, "AudioTrack ready ${r}Hz/${ch}ch")
+                    try { built.play() } catch (t: Throwable) {
+                        Log.w(TAG, "play() failed: ${t.message}")
+                    }
                 }
                 val t = track
                 if (t == null) {
-                    Thread.sleep(200)
+                    Thread.sleep(BUILD_RETRY_MS)
                     continue
                 }
-                if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
+                try {
+                    if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
+                } catch (_: Throwable) {
+                }
                 val chunkSamples = chunk.size
                 var silence = false
                 var again = false
@@ -212,15 +281,31 @@ class PcmPlayer {
                 }
                 if (again) continue
                 if (silence) Arrays.fill(chunk, 0)
-                t.write(chunk, 0, chunkSamples, AudioTrack.WRITE_BLOCKING)
+                try {
+                    t.write(chunk, 0, chunkSamples, AudioTrack.WRITE_BLOCKING)
+                } catch (t2: Throwable) {
+                    // A dead track must not kill the player thread: drop it and rebuild.
+                    Log.w(TAG, "write failed, rebuilding the track: ${t2.message}")
+                    try { t.pause(); t.flush(); t.release() } catch (_: Throwable) {}
+                    track = null
+                    synchronized(lock) { playing = false; waitStart = 0L; configDirty = true }
+                    Thread.sleep(BUILD_RETRY_MS)
+                }
             }
         } catch (_: InterruptedException) {
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            Log.w(TAG, "player loop stopped: ${t.message}")
         } finally {
             try { track?.pause(); track?.flush(); track?.release() } catch (_: Throwable) {}
         }
     }
 
+    /**
+     * Builds an AudioTrack for the exact packet format. Low latency is only a
+     * preference: several devices refuse it for rates or channel counts they
+     * still play through the normal mixer, so try the plain path and the legacy
+     * constructor before reporting failure.
+     */
     private fun buildTrack(r: Int, ch: Int): AudioTrack? {
         val mask = if (ch == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
         val attrs = AudioAttributes.Builder()
@@ -234,22 +319,73 @@ class PcmPlayer {
             .build()
         val chunkBytes = (r / 200) * ch * 2
         val minBuf = try { AudioTrack.getMinBufferSize(r, mask, AudioFormat.ENCODING_PCM_16BIT) } catch (_: Throwable) { -1 }
-        val size = max(if (minBuf > 0) minBuf else chunkBytes * 4, chunkBytes * 4)
-        val built = try {
-            val b = AudioTrack.Builder()
-                .setAudioAttributes(attrs)
-                .setAudioFormat(fmt)
-                .setBufferSizeInBytes(size)
-                .setTransferMode(AudioTrack.MODE_STREAM)
+        val base = max(if (minBuf > 0) minBuf else chunkBytes * 4, chunkBytes * 4)
+        val sizes = intArrayOf(base, max(base, chunkBytes * 8))
+        var reason = "no attempt"
+
+        for (size in sizes) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                b.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                val fast = try {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(fmt)
+                        .setBufferSizeInBytes(size)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                        .build()
+                } catch (t: Throwable) {
+                    reason = "low-latency ${t.javaClass.simpleName}: ${t.message}"
+                    null
+                }
+                if (fast != null) {
+                    if (fast.state == AudioTrack.STATE_INITIALIZED) return fast
+                    reason = "low-latency state ${fast.state}"
+                    try { fast.release() } catch (_: Throwable) {}
+                }
             }
-            b.build()
-        } catch (_: Throwable) {
+            val normal = try {
+                AudioTrack.Builder()
+                    .setAudioAttributes(attrs)
+                    .setAudioFormat(fmt)
+                    .setBufferSizeInBytes(size)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+            } catch (t: Throwable) {
+                reason = "stream ${t.javaClass.simpleName}: ${t.message}"
+                null
+            }
+            if (normal != null) {
+                if (normal.state == AudioTrack.STATE_INITIALIZED) return normal
+                reason = "stream state ${normal.state}"
+                try { normal.release() } catch (_: Throwable) {}
+            }
+        }
+
+        val legacy = try {
+            buildLegacyTrack(r, mask, max(base, chunkBytes * 4))
+        } catch (t: Throwable) {
+            reason = "legacy ${t.javaClass.simpleName}: ${t.message}"
             null
         }
-        if (built != null && built.state == AudioTrack.STATE_INITIALIZED) return built
-        try { built?.release() } catch (_: Throwable) {}
+        if (legacy != null && legacy.state == AudioTrack.STATE_INITIALIZED) return legacy
+        if (legacy != null) {
+            reason = "legacy state ${legacy.state}"
+            try { legacy.release() } catch (_: Throwable) {}
+        }
+
+        lastBuildError = reason
         return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun buildLegacyTrack(r: Int, mask: Int, size: Int): AudioTrack {
+        return AudioTrack(
+            AudioManager.STREAM_MUSIC,
+            r,
+            mask,
+            AudioFormat.ENCODING_PCM_16BIT,
+            size,
+            AudioTrack.MODE_STREAM,
+        )
     }
 }

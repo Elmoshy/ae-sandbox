@@ -447,24 +447,43 @@ fn handle_client(
                 let _ = send_line(&mut writer, &status);
             }
             "stream_pc_start" => {
-                if let Some(old) = pc_stream.take() {
-                    old.stop();
-                }
                 let rate = v.get("sampleRate").and_then(|x| x.as_u64()).unwrap_or(48000) as u32;
                 let ch = v.get("channels").and_then(|x| x.as_u64()).unwrap_or(2) as u8;
                 let frame_ms = v.get("frameMs").and_then(|x| x.as_u64()).unwrap_or(5) as u32;
                 if let Some(m) = v.get("mutePc").and_then(|x| x.as_bool()) {
                     mute_pc_while_streaming = m;
                 }
+                // A mid-session format change restarts the capture thread with the
+                // new parameters; an unchanged, healthy stream is left alone.
                 let target = SocketAddr::new(peer.ip(), phone_udp_port);
-                let handle = PcStreamHandle::start(target, rate, ch, frame_ms, mute_pc_while_streaming);
-                if let Ok(mut s) = ACTIVE_STREAM_INFO
-                    .get_or_init(|| std::sync::Mutex::new(String::new()))
-                    .lock()
-                {
-                    *s = format!("{}k/{}", handle.rate / 1000, handle.channels);
+                let unchanged = pc_stream
+                    .as_ref()
+                    .map(|s| s.matches(target, rate, ch, frame_ms) && s.is_alive())
+                    .unwrap_or(false);
+                if unchanged {
+                    if let Some(s) = pc_stream.as_ref() {
+                        s.mute_pc.store(mute_pc_while_streaming, Ordering::Relaxed);
+                    }
+                    log::log_info(&format!(
+                        "stream_pc_start: {rate} Hz/{ch} ch/{frame_ms} ms already running, keeping it"
+                    ));
+                } else {
+                    if let Some(old) = pc_stream.take() {
+                        old.stop();
+                    }
+                    let handle = PcStreamHandle::start(target, rate, ch, frame_ms, mute_pc_while_streaming);
+                    log::log_info(&format!(
+                        "stream_pc_start: requested {rate} Hz/{ch} ch/{frame_ms} ms -> applied {} Hz/{} ch/{} ms",
+                        handle.rate, handle.channels, handle.frame_ms
+                    ));
+                    if let Ok(mut s) = ACTIVE_STREAM_INFO
+                        .get_or_init(|| std::sync::Mutex::new(String::new()))
+                        .lock()
+                    {
+                        *s = format!("{}k/{}", handle.rate / 1000, handle.channels);
+                    }
+                    pc_stream = Some(handle);
                 }
-                pc_stream = Some(handle);
                 update_tray_tooltip(tcp_port);
                 let status = build_status(pc_stream.as_ref(), mute_pc_while_streaming, &audio_in);
                 let _ = send_line(&mut writer, &status);

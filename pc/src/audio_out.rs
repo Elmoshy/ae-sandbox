@@ -210,6 +210,8 @@ pub struct PcStreamHandle {
     pub rate: u32,
     pub channels: u8,
     pub frame_ms: u32,
+    pub target: SocketAddr,
+    alive: Arc<AtomicBool>,
     join: Option<thread::JoinHandle<()>>,
 }
 
@@ -232,10 +234,17 @@ impl PcStreamHandle {
         let rate = clamp_rate(sample_rate);
         let ch = if channels == 1 { 1 } else { 2 };
         let fm = frame_ms.clamp(5, 40);
+        if rate != sample_rate || ch != channels || fm != frame_ms {
+            log::log_warn(&format!(
+                "audio_out clamped requested {sample_rate} Hz/{channels} ch/{frame_ms} ms -> {rate} Hz/{ch} ch/{fm} ms"
+            ));
+        }
         let stop = Arc::new(AtomicBool::new(false));
         let mute_pc = Arc::new(AtomicBool::new(mute_pc_initial));
+        let alive = Arc::new(AtomicBool::new(true));
         let s = stop.clone();
         let m = mute_pc.clone();
+        let a = alive.clone();
         let join = thread::Builder::new()
             .name("ae-pc-out".into())
             .spawn(move || {
@@ -246,6 +255,7 @@ impl PcStreamHandle {
                     log::log_error(&format!("audio_out error: {e}"));
                     s.store(true, Ordering::Relaxed);
                 }
+                a.store(false, Ordering::Relaxed);
                 log::log_info("audio_out stopped");
             })
             .expect("spawn audio_out thread");
@@ -255,8 +265,25 @@ impl PcStreamHandle {
             rate,
             channels: ch,
             frame_ms: fm,
+            target,
+            alive,
             join: Some(join),
         }
+    }
+
+    /// True while the capture thread is still running, so a dead stream is
+    /// always restarted instead of being mistaken for a healthy one.
+    pub fn is_alive(&self) -> bool {
+        self.alive.load(Ordering::Relaxed)
+    }
+
+    /// Does this stream already run the format the phone just asked for, and
+    /// is it still sending to the same place?
+    pub fn matches(&self, target: SocketAddr, sample_rate: u32, channels: u8, frame_ms: u32) -> bool {
+        self.target == target
+            && self.rate == clamp_rate(sample_rate)
+            && self.channels == (if channels == 1 { 1 } else { 2 })
+            && self.frame_ms == frame_ms.clamp(5, 40)
     }
 
     pub fn stop(mut self) {
