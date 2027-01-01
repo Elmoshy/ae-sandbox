@@ -662,22 +662,40 @@ class StreamService : Service() {
     private fun startUdpReceiver() {
         if (!udpRunning.compareAndSet(false, true)) return
         thread(name = "ae-v2-udp-rx", isDaemon = true) {
-            try {
-                val sock = DatagramSocket(Protocol.UDP_AUDIO_PORT)
-                udpRxSocket = sock
-                val buf = ByteArray(2048)
-                val pkt = DatagramPacket(buf, buf.size)
-                while (udpRunning.get()) {
-                    sock.receive(pkt)
-                    val hdr = Protocol.decodeHeader(pkt.data, pkt.length) ?: continue
-                    if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE && AppState.streamingPc) {
-                        player.onPacket(hdr.sampleRate, hdr.channels, pkt.data, Protocol.HEADER_LEN, hdr.payloadLen)
+            while (udpRunning.get() && alive.get()) {
+                var activeSocket: DatagramSocket? = null
+                try {
+                    val sock = DatagramSocket(Protocol.UDP_AUDIO_PORT)
+                    activeSocket = sock
+                    udpRxSocket = sock
+                    android.util.Log.i("AeUdpRx", "UDP audio receiver bound to port ${Protocol.UDP_AUDIO_PORT}")
+                    val buf = ByteArray(2048)
+                    val pkt = DatagramPacket(buf, buf.size)
+                    while (udpRunning.get() && alive.get() && !sock.isClosed) {
+                        // DatagramPacket keeps the previous packet length after receive().
+                        // Reset it or a shorter packet can truncate the next valid datagram.
+                        pkt.length = buf.size
+                        sock.receive(pkt)
+                        val hdr = Protocol.decodeHeader(pkt.data, pkt.length) ?: continue
+                        if (hdr.streamId == Protocol.STREAM_PC_TO_PHONE && AppState.streamingPc) {
+                            player.onPacket(hdr.sampleRate, hdr.channels, pkt.data, Protocol.HEADER_LEN, hdr.payloadLen)
+                        }
                     }
+                } catch (t: Throwable) {
+                    if (udpRunning.get() && alive.get()) {
+                        android.util.Log.e("AeUdpRx", "UDP receiver failed; retrying in 500 ms", t)
+                        try {
+                            Thread.sleep(500)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                } finally {
+                    if (udpRxSocket === activeSocket) udpRxSocket = null
+                    try { activeSocket?.close() } catch (_: Throwable) {}
                 }
-            } catch (_: Throwable) {
-            } finally {
-                stopUdpReceiver()
             }
+            udpRunning.set(false)
         }
     }
 

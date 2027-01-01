@@ -93,7 +93,7 @@ fn capture_loop(
                     }
                     raw_leftover.drain(0..usable);
                 }
-                Err(_) => break,
+                Err(e) => return Err(format!("WASAPI capture read failed: {e:?}")),
             }
 
             let src_frames = src_samples.len() / src_ch;
