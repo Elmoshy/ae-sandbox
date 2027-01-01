@@ -63,15 +63,11 @@ object DiscoveryClient {
     private fun collectBroadcastAddresses(): Set<InetAddress> {
         val set = LinkedHashSet<InetAddress>()
         try {
+            set.add(InetAddress.getByName("255.255.255.255"))
             val ifaces = NetworkInterface.getNetworkInterfaces()
             while (ifaces != null && ifaces.hasMoreElements()) {
                 val iface = ifaces.nextElement()
                 if (!iface.isUp || iface.isLoopback) continue
-                val ifName = iface.name?.lowercase() ?: ""
-                if (ifName.startsWith("rmnet") || ifName.startsWith("ccmni") ||
-                    ifName.startsWith("pdp") || ifName.startsWith("clat") ||
-                    ifName.startsWith("dummy")
-                ) continue
                 for (ia in iface.interfaceAddresses) {
                     val b = ia.broadcast
                     if (b is Inet4Address) {
