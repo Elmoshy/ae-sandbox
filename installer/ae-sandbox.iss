@@ -1,5 +1,5 @@
 #define AppName "Æ SANDBOX"
-#define AppVersion "2.0.0"
+#define AppVersion "1.0.0"
 #define AppPublisher "Elmoshy"
 #define AppExe "Æ SANDBOX.exe"
 #define AppId "{{6C1F3B42-8D1E-4A57-9C0B-7E2F5A9D4B31}"
@@ -13,7 +13,7 @@ DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=..\dist
-OutputBaseFilename=Æ-SANDBOX-Setup
+OutputBaseFilename=AESandbox-Setup-1.0.0
 SetupIconFile=..\pc\assets\aespeaker.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -44,8 +44,8 @@ Name: "{group}\{#AppName} live log"; Filename: "http://127.0.0.1:48484/"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AESpeakerV2Server /F"; Flags: runhidden; StatusMsg: "Removing the old autostart entry..."
-Filename: "{app}\{#AppExe}"; Parameters: "--elevated-setup"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Registering autostart..."
+Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN AESpeakerV2Server /F"; Flags: runhidden; StatusMsg: "Removing the previous startup entry..."
+Filename: "{app}\{#AppExe}"; Parameters: "--elevated-setup"; Flags: runhidden waituntilterminated; Tasks: autostart; StatusMsg: "Registering startup..."
 Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
