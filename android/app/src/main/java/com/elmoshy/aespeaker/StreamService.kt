@@ -261,6 +261,9 @@ class StreamService : Service() {
                     put("t", "set_mute_pc")
                     put("mute", AppState.mutePcWhileStreaming)
                 })
+                if (!pcStreamWanted) {
+                    sendControl(JSONObject().put("t", "stream_pc_stop"))
+                }
                 AppState.notifyChanged()
                 updateNotification()
             },
