@@ -41,12 +41,12 @@ jobs:
           Copy-Item "pc/target/release/aespeaker-server.exe" "$out/Æ SANDBOX.exe"
           Copy-Item "docs/PROTOCOL.md" "$out/PROTOCOL.md"
           Copy-Item "README.md" "$out/README.md"
-          Compress-Archive -Path "$out/*" -DestinationPath "AESpeaker-v2-Windows.zip" -Force
+          Compress-Archive -Path "$out/*" -DestinationPath "AESandbox-Windows-1.0.0.zip" -Force
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AESpeaker-v2-Windows
-          path: AESpeaker-v2-Windows.zip
+          name: AESandbox-Windows-1.0.0
+          path: AESandbox-Windows-1.0.0.zip
           archive: false
 
       - name: Build installer
@@ -58,32 +58,21 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: AE-SANDBOX-Setup
-          path: dist/Æ-SANDBOX-Setup.exe
+          name: AESandbox-Setup-1.0.0
+          path: dist/AESandbox-Setup-1.0.0.exe
           archive: false
 
-      - name: Publish to v2-latest release
+      - name: Publish versioned release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view v2-latest *> $null
+          gh release view "$env:GITHUB_REF_NAME" *> $null
           if ($LASTEXITCODE -ne 0) {
-            gh release create v2-latest --title "AESpeaker v2 (latest)" --notes "Latest automated v2 builds." *> $null
-            if ($LASTEXITCODE -ne 0) {
-              gh release view v2-latest *> $null
-              if ($LASTEXITCODE -ne 0) { exit 1 }
-            }
-          }
-          gh release upload v2-latest AESpeaker-v2-Windows.zip --clobber
-          if ($LASTEXITCODE -ne 0) {
-            Start-Sleep -Seconds 20
-            gh release upload v2-latest AESpeaker-v2-Windows.zip --clobber
+            gh release create "$env:GITHUB_REF_NAME" --title "Æ SANDBOX 1.0.0" --notes "Æ SANDBOX 1.0.0"
             if ($LASTEXITCODE -ne 0) { exit 1 }
           }
-          Copy-Item "dist/Æ-SANDBOX-Setup.exe" "dist/AE-SANDBOX-Setup.exe" -Force
-          gh release upload v2-latest "dist/AE-SANDBOX-Setup.exe" --clobber
-          if ($LASTEXITCODE -ne 0) {
-            Start-Sleep -Seconds 20
-            gh release upload v2-latest "dist/AE-SANDBOX-Setup.exe" --clobber
-            if ($LASTEXITCODE -ne 0) { exit 1 }
-          }
+          gh release upload "$env:GITHUB_REF_NAME" "AESandbox-Windows-1.0.0.zip" --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          gh release upload "$env:GITHUB_REF_NAME" "dist/AESandbox-Setup-1.0.0.exe" --clobber
+          if ($LASTEXITCODE -ne 0) { exit 1 }
